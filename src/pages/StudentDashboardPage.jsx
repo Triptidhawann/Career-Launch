@@ -559,6 +559,9 @@ export function StudentDashboardPage() {
             <Link to="/interview-preparation" className="dashboard-nav__link">
               <span>Interview Prep</span>
             </Link>
+            <Link to="/interview-studio" className="dashboard-nav__link">
+              <span>Interview Studio</span>
+            </Link>
             <Link to="/" className="dashboard-nav__link">
               <span>Platform Overview</span>
             </Link>
@@ -626,6 +629,13 @@ export function StudentDashboardPage() {
               onClick={() => setMobileMenuOpen(false)}
             >
               Interview Prep
+            </Link>
+            <Link
+              to="/interview-studio"
+              className="dashboard-nav__mobile-link"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              Interview Studio
             </Link>
             <Link
               to="/"

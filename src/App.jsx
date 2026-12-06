@@ -14,6 +14,8 @@ import { PreparationSetupPage } from '@/pages/PreparationSetupPage'
 import { DiagnosticPage } from '@/pages/DiagnosticPage'
 import { PreparationPlanPage } from '@/pages/PreparationPlanPage'
 import { LearningAssistantPage } from '@/pages/LearningAssistantPage'
+import { ContextualInterviewPage } from '@/pages/ContextualInterviewPage'
+import { StandaloneInterviewStudioPage } from '@/pages/StandaloneInterviewStudioPage'
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage'
 
 function ScrollToTop() {
@@ -88,6 +90,24 @@ export default function App() {
             element={
               <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
                 <LearningAssistantPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Phase 3.5: Standalone Technical Interview Studio */}
+          <Route
+            path="/interview-studio"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <StandaloneInterviewStudioPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Phase 3.4 & 3.5: Technical Interview Room & Report */}
+          <Route
+            path="/interview-studio/:interviewSessionId"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <ContextualInterviewPage />
               </ProtectedRoute>
             }
           />

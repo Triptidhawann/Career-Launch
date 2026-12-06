@@ -794,8 +794,13 @@ export async function sendLearningMessage(req, res) {
       })
     }
 
-    // Auto-Title Generation on first user message if conversation is still generic and not manually renamed
-    if (!session.isCustomTitle && (!session.title || session.title === 'New Chat')) {
+    // Auto-Title Generation: ONLY on the very first user message (when title is still the generic 'New Chat')
+    // and ONLY when it has not been manually renamed by the student.
+    // Once a meaningful title is set, it is NEVER overwritten — not by follow-up messages, topic changes,
+    // roadmap interactions, or interview questions within the same session.
+    const messageCount = await LearningMessage.countDocuments({ sessionId: session._id, role: 'user' })
+    const isFirstUserMessage = messageCount <= 1  // current message was just created above
+    if (isFirstUserMessage && !session.isCustomTitle && (!session.title || session.title === 'New Chat')) {
       const activeSkill = session.currentLearningContext?.activeSkill || session.selectedSkills[0]?.name || 'Tech'
       session.title = generateConversationTitle(trimmedContent, activeSkill)
     }

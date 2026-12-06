@@ -36,6 +36,7 @@ import {
   renameLearningConversation,
   sendLearningMessage,
   startOrGetLearningSession,
+  startContextualInterview,
 } from '@/lib/api'
 import '@/styles/learning-assistant.css'
 
@@ -463,6 +464,7 @@ export function LearningAssistantPage() {
   const [sending, setSending] = useState(false)
   const [errorMessage, setErrorMessage] = useState(null)
   const [expandedMilestones, setExpandedMilestones] = useState(new Set([0, 1]))
+  const [isStartingInterview, setIsStartingInterview] = useState(false)
 
   const threadEndRef = useRef(null)
   const textareaRef = useRef(null)
@@ -712,6 +714,36 @@ export function LearningAssistantPage() {
     }
   }
 
+  // Start Phase 3.4 Contextual Cross-Questioning Interview from active chat
+  const handleStartCrossQuestioning = async () => {
+    const activeConversationId = session?.sessionId || session?._id || sessionIdParam
+    if (isStartingInterview) return
+    if (!activeConversationId || messages.length === 0) {
+      alert('Please have a short conversation with your mentor before starting cross-questioning!')
+      return
+    }
+
+    try {
+      setIsStartingInterview(true)
+      const res = await startContextualInterview({
+        sourceConversationId: activeConversationId,
+        durationMinutes: 30,
+        interviewStyle: 'mixed',
+      })
+
+      if (res?.interviewSessionId) {
+        navigate(`/interview-studio/${res.interviewSessionId}`)
+      } else {
+        throw new Error('Interview session could not be created.')
+      }
+    } catch (err) {
+      console.error('[LearningAssistantPage] handleStartCrossQuestioning error:', err)
+      alert(err.message || 'Failed to start interview from this conversation.')
+    } finally {
+      setIsStartingInterview(false)
+    }
+  }
+
   // Send message
   const handleSendMessage = async (textToSend) => {
     if (isSendingRef.current) return
@@ -756,8 +788,19 @@ export function LearningAssistantPage() {
           ]
         })
 
+        // Update sidebar title: only adopt the new AI-generated title when the conversation
+        // is still showing the generic "New Chat" placeholder. Once a meaningful title has been
+        // set (either auto-generated on the first message or manually renamed by the student),
+        // it is PERMANENTLY preserved — follow-up messages, topic switches, roadmap interactions,
+        // and interview questions within the same session never overwrite it.
         if (res.conversationTitle) {
-          setSession((prev) => (prev ? { ...prev, title: res.conversationTitle } : null))
+          setSession((prev) => {
+            if (!prev) return null
+            const updatedTitle = !prev.title || prev.title === 'New Chat'
+              ? res.conversationTitle
+              : prev.title
+            return { ...prev, title: updatedTitle }
+          })
           setConversations((prev) => {
             const exists = prev.some((c) => c.sessionId === session.sessionId)
             if (!exists && session) {
@@ -772,11 +815,19 @@ export function LearningAssistantPage() {
                 ...prev,
               ]
             }
-            return prev.map((c) =>
-              c.sessionId === session.sessionId
-                ? { ...c, title: res.conversationTitle, lastActivityAt: new Date().toISOString(), messageCount: (c.messageCount || 0) + 2 }
-                : c,
-            )
+            return prev.map((c) => {
+              if (c.sessionId !== session.sessionId) return c
+              // Only overwrite the title when it is still the generic placeholder
+              const updatedTitle = !c.title || c.title === 'New Chat'
+                ? res.conversationTitle
+                : c.title
+              return {
+                ...c,
+                title: updatedTitle,
+                lastActivityAt: new Date().toISOString(),
+                messageCount: (c.messageCount || 0) + 2,
+              }
+            })
           })
         }
       }
@@ -1124,6 +1175,20 @@ export function LearningAssistantPage() {
           </div>
 
           <div className="cl-topbar__right">
+            {/* Phase 3.4 Contextual Cross-Questioning CTA */}
+            {hasMessages && (
+              <button
+                type="button"
+                className="cl-topbar__cross-exam-btn"
+                onClick={handleStartCrossQuestioning}
+                disabled={isStartingInterview}
+                title="Start an AI cross-questioning interview based on this conversation"
+              >
+                <Sparkles size={13} />
+                <span>{isStartingInterview ? 'Analyzing & Starting...' : 'Cross-Questioning'}</span>
+              </button>
+            )}
+
             <Link
               to={`/interview-preparation/${roleId}/skills`}
               className="cl-topbar__change-skills-btn"

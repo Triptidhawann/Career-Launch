@@ -747,3 +747,238 @@ export async function deleteLearningConversation(sessionId) {
 
   return data
 }
+
+// =============================================================================
+// PHASE 3.4: TECHNICAL INTERVIEW & ADAPTIVE CROSS-QUESTIONING API
+// =============================================================================
+
+/**
+ * Starts an adaptive contextual interview seeded from an existing learning conversation.
+ *
+ * @param {object} payload
+ * @param {string} payload.sourceConversationId
+ * @param {number} [payload.durationMinutes=30]
+ * @param {string} [payload.interviewStyle='mixed']
+ * @returns {Promise<{ success: boolean, interviewSessionId: string, session: object }>}
+ */
+export async function startContextualInterview({ sourceConversationId, durationMinutes = 30, interviewStyle = 'mixed' }) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/contextual/start`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ sourceConversationId, durationMinutes, interviewStyle }),
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to start contextual interview (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Transitions a contextual interview session from 'ready_to_start' to 'in_progress',
+ * generating the first grounded question based on conversation evidence.
+ *
+ * @param {string} interviewSessionId
+ * @returns {Promise<{ success: boolean, session: object }>}
+ */
+export async function beginInterviewSession(interviewSessionId) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/begin`, {
+    method: 'POST',
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to begin interview (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Phase 3.5: Starts a standalone technical interview with role, skills, experience level, and style.
+ *
+ * @param {object} payload
+ * @param {string} payload.roleId
+ * @param {string[]} [payload.selectedSkillIds]
+ * @param {string[]} [payload.targetTopics]
+ * @param {string} [payload.interviewStyle='mixed']
+ * @param {string} [payload.experienceLevel='intermediate']
+ * @param {number} [payload.durationMinutes=30]
+ * @returns {Promise<{ success: boolean, interviewSessionId: string, session: object }>}
+ */
+export async function startStandaloneInterview(payload) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/studio/start`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to start standalone interview (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Phase 3.5: Lists the student's past interview sessions (both standalone and contextual).
+ *
+ * @param {object} [params={}]
+ * @param {string} [params.roleId]
+ * @param {number} [params.limit=20]
+ * @returns {Promise<{ success: boolean, sessions: Array<object> }>}
+ */
+export async function fetchInterviewSessions(params = {}) {
+  const headers = await getAuthHeader()
+  const query = new URLSearchParams()
+  if (params.roleId) query.set('roleId', params.roleId)
+  if (params.limit) query.set('limit', String(params.limit))
+
+  const res = await fetch(`${API_BASE}/interview/sessions?${query.toString()}`, {
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to fetch interview sessions (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Loads interview session state by ID (resumes in-progress interview or displays completed report).
+ *
+ * @param {string} interviewSessionId
+ * @returns {Promise<{ success: boolean, session: object }>}
+ */
+export async function fetchInterviewSession(interviewSessionId) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}`, {
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to fetch interview session (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Submits an answer for the active turn in an interview session.
+ *
+ * @param {string} interviewSessionId
+ * @param {object} payload
+ * @param {string} [payload.studentAnswer]
+ * @param {string} [payload.studentCode]
+ * @param {number} [payload.timeSpentSeconds]
+ * @param {number} [payload.turnIndex]
+ * @returns {Promise<{ success: boolean, completed: boolean, conversationalFeedback: string, session: object }>}
+ */
+export async function submitInterviewAnswer(interviewSessionId, payload) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/answer`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to submit answer (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Requests a progressive hint for the active question (max 2 per question).
+ *
+ * @param {string} interviewSessionId
+ * @returns {Promise<{ success: boolean, hint: string, hintsRemaining: number }>}
+ */
+export async function requestInterviewHint(interviewSessionId) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/hint`, {
+    method: 'POST',
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to request hint (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Skips the active question and pivots laterally to the next topic.
+ *
+ * @param {string} interviewSessionId
+ * @returns {Promise<{ success: boolean, completed: boolean, session: object }>}
+ */
+export async function skipInterviewQuestion(interviewSessionId) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/skip`, {
+    method: 'POST',
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to skip question (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Concludes an interview session early and synthesizes final report.
+ *
+ * @param {string} interviewSessionId
+ * @returns {Promise<{ success: boolean, report: object, session: object }>}
+ */
+export async function concludeInterview(interviewSessionId) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/conclude`, {
+    method: 'POST',
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to conclude interview (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
+ * Retrieves the comprehensive final report of a completed interview.
+ *
+ * @param {string} interviewSessionId
+ * @returns {Promise<{ success: boolean, report: object, sessionSummary: object }>}
+ */
+export async function fetchInterviewReport(interviewSessionId) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/report`, {
+    headers,
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Failed to fetch report (HTTP ${res.status})`)
+  }
+
+  return data
+}

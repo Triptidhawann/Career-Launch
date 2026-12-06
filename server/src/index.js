@@ -10,6 +10,7 @@ import adminLessonRoutes from './routes/adminLessonRoutes.js'
 import lessonRoutes from './routes/lessonRoutes.js'
 import prepRoutes from './routes/prepRoutes.js'
 import learningRoutes from './routes/learningRoutes.js'
+import interviewRoutes from './routes/interviewRoutes.js'
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -71,6 +72,7 @@ app.use('/api/admin/lessons', adminLessonRoutes)
 app.use('/api/lessons', lessonRoutes)
 app.use('/api/prep', prepRoutes)
 app.use('/api/learning', learningRoutes)
+app.use('/api/interview', interviewRoutes)
 
 // Fallback for unmatched API routes
 app.use('/api/*', (_req, res) => {

@@ -53,6 +53,7 @@ export function Navbar() {
 
         {/* Desktop Links */}
         <div className="navbar__links">
+          <Link to="/interview-studio" className="navbar__link">Interview Studio</Link>
           <a href="/#features" className="navbar__link">Features</a>
           <a href="/#how-it-works" className="navbar__link">How It Works</a>
         </div>
@@ -97,6 +98,14 @@ export function Navbar() {
                 style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
               >
                 Interview Prep
+              </Link>
+
+              <Link
+                to="/interview-studio"
+                className="btn btn-outline-forest"
+                style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
+              >
+                Interview Studio
               </Link>
 
               <span
@@ -154,6 +163,13 @@ export function Navbar() {
         className={`navbar__mobile-drawer ${mobileMenuOpen ? 'open' : ''}`}
         aria-hidden={!mobileMenuOpen}
       >
+        <Link
+          to="/interview-studio"
+          className="navbar__mobile-link"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          Interview Studio
+        </Link>
         <a
           href="/#features"
           className="navbar__mobile-link"
