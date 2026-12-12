@@ -1,5 +1,10 @@
 import { GroqProvider } from '../ai/groqProvider.js'
-import { sanitizeEvaluation, calculateTurnScore, getPerformanceBand } from './interviewEvaluationRubric.js'
+import {
+  aggregateReportDimensions,
+  computeOverallScoreFromTurns,
+  getPerformanceBand,
+  sanitizeEvaluation,
+} from './interviewEvaluationRubric.js'
 import {
   buildConversationAnalysisPrompt,
   buildGroundedQuestionPrompt,
@@ -10,44 +15,63 @@ import {
 } from './interviewPromptTemplates.js'
 
 /**
- * High-Level Service coordinating AI Interview Operations via Groq openai/gpt-oss-120b
+ * High-Level Service coordinating AI Interview Operations via Groq
+ * Supports Contextual Cross-Questioning + Personalized Mock Interview Studio
+ * (Skill Technical, Project Defence, HR, Mixed, and Topic-Specific — zero DSA rounds).
  */
 export class InterviewAIService {
   constructor(provider = null) {
-    this.provider = provider || new GroqProvider()
+    this.provider = provider || (process.env.GROQ_API_KEY ? new GroqProvider() : null)
   }
 
-  /**
-   * Helper to safely call Groq with JSON formatting and fallback handling
-   */
+  _hasLiveProvider() {
+    return Boolean(this.provider || process.env.GROQ_API_KEY)
+  }
+
+  _getProvider() {
+    if (!this.provider && process.env.GROQ_API_KEY) {
+      this.provider = new GroqProvider()
+    }
+    return this.provider
+  }
+
   async _callGroqJSON({ system, user, maxTokens = 3000, temperature = 0.2 }) {
+    const provider = this._getProvider()
+    if (!provider) {
+      const err = new Error('GROQ_API_KEY is not configured for live AI interviews.')
+      err.statusCode = 503
+      err.code = 'GROQ_NOT_CONFIGURED'
+      throw err
+    }
+
     const messages = [
       { role: 'system', content: system },
       { role: 'user', content: user },
     ]
 
-    const result = await this.provider.chatCompletion({
-      messages,
-      responseFormat: { type: 'json_object' },
-      temperature,
-      maxTokens,
-    })
+    try {
+      const result = await provider.chatCompletion({
+        messages,
+        responseFormat: { type: 'json_object' },
+        temperature,
+        maxTokens,
+      })
 
-    let parsed = result.content
-    if (typeof parsed === 'string') {
-      try {
+      let parsed = result.content
+      if (typeof parsed === 'string') {
         parsed = JSON.parse(parsed)
-      } catch (err) {
-        console.error('[InterviewAIService] Failed to parse raw JSON:', err, result.rawText)
-        throw new Error('AI Interview Service returned an unparseable response structure.')
       }
+      return parsed
+    } catch (err) {
+      const wrapped = new Error(`AI interview provider unavailable: ${err.message}`)
+      wrapped.statusCode = 503
+      wrapped.code = 'AI_PROVIDER_UNAVAILABLE'
+      throw wrapped
     }
-
-    return parsed
   }
 
   /**
-   * Phase 1: Deep conversation learning evidence analysis
+   * Phase 1: Deep conversation learning evidence analysis (Contextual Cross-Questioning)
    */
   async analyzeConversationEvidence({ sessionTitle, roleTitle, selectedSkills, messages }) {
     const { system, user } = buildConversationAnalysisPrompt({
@@ -108,7 +132,7 @@ export class InterviewAIService {
   }
 
   /**
-   * Phase 3: Generates question demonstrably grounded in conversation evidence
+   * Generates question demonstrably grounded in conversation evidence
    */
   async generateGroundedQuestion({ roleTitle, conversationAnalysis, sessionTitle, questionIndex = 1 }) {
     const { system, user } = buildGroundedQuestionPrompt({
@@ -123,23 +147,25 @@ export class InterviewAIService {
 
     return {
       questionId: `q-${Date.now()}-${questionIndex - 1}`,
-      questionText: rawQ.questionText || `Let's discuss what was covered in ${sessionTitle}. Can you explain its mechanics and how you would implement it?`,
+      questionText:
+        rawQ.questionText ||
+        `Let's discuss what was covered in ${sessionTitle}. Can you explain its mechanics and how you would apply it?`,
       questionType: rawQ.questionType || 'conceptual',
       topicName: rawQ.topicName || conversationAnalysis?.topicsDiscussed?.[0] || sessionTitle,
       difficulty: rawQ.difficulty || 'intermediate',
       reasoningForQuestion: rawQ.reasoningForQuestion || 'Grounded inquiry based on conversation evidence.',
-      conversationalIntro: rawQ.conversationalIntro || `Let's examine the concepts you discussed in ${sessionTitle}.`,
+      conversationalIntro: rawQ.conversationalIntro || `Let's examine the concepts discussed in ${sessionTitle}.`,
       groundingEvidence: {
         sourceMessageSnippet: rawQ.groundingEvidence?.sourceMessageSnippet || 'Conversation transcript discussion',
         groundingType: rawQ.groundingEvidence?.groundingType || 'tested_understanding',
         relatedConcept: rawQ.groundingEvidence?.relatedConcept || rawQ.topicName || sessionTitle,
-        intendedVerification: rawQ.groundingEvidence?.intendedVerification || 'Verify practical comprehension of concept',
+        intendedVerification: rawQ.groundingEvidence?.intendedVerification || 'Verify practical comprehension',
       },
     }
   }
 
   /**
-   * Type B: Generates calibrated opening question for Standalone Interview Studio
+   * Generates calibrated opening question for Personalized Mock Interview Studio
    */
   async generateStandaloneInitialQuestion({
     roleTitle,
@@ -147,32 +173,67 @@ export class InterviewAIService {
     targetTopics,
     interviewStyle,
     experienceLevel,
+    interviewCategory = 'mixed',
+    specificTopic = null,
+    selectedProject = null,
+    interviewObjective = null,
+    knowledgeProfile = null,
+    quickContextAnswers = null,
   }) {
+    if (!this._hasLiveProvider()) {
+      return buildOfflineMockInitialQuestion({
+        roleTitle,
+        selectedSkills,
+        experienceLevel,
+        interviewCategory,
+        specificTopic,
+        selectedProject,
+      })
+    }
+
     const { system, user } = buildStandaloneInitialQuestionPrompt({
       roleTitle,
       selectedSkills,
       targetTopics,
       interviewStyle,
       experienceLevel,
+      interviewCategory,
+      specificTopic,
+      selectedProject,
+      interviewObjective,
+      knowledgeProfile,
+      quickContextAnswers,
     })
 
     const data = await this._callGroqJSON({ system, user, maxTokens: 2000 })
     const rawQ = data.initialQuestion || {}
 
     return {
+      isSimulated: false,
       questionId: `q-${Date.now()}-0`,
-      questionText: rawQ.questionText || `Let's begin your ${roleTitle} interview. Explain a critical architectural challenge you have faced in ${selectedSkills[0]?.name || 'software engineering'}.`,
-      questionType: rawQ.questionType || 'conceptual',
-      topicName: rawQ.topicName || targetTopics?.[0] || selectedSkills[0]?.name || 'General',
+      questionText:
+        rawQ.questionText ||
+        `Let's get started with ${specificTopic || selectedSkills[0]?.name || roleTitle}. Can you walk me through how you approach it in practice?`,
+      questionType: rawQ.questionType || (interviewCategory === 'hr' ? 'behavioral' : 'conceptual'),
+      topicName: rawQ.topicName || specificTopic || targetTopics?.[0] || selectedSkills[0]?.name || 'General',
       skillName: rawQ.skillName || selectedSkills[0]?.name || 'Core Engineering',
-      difficulty: rawQ.difficulty || (experienceLevel === 'beginner' ? 'beginner' : experienceLevel === 'advanced' ? 'advanced' : 'intermediate'),
-      reasoningForQuestion: rawQ.reasoningForQuestion || 'Opening calibration question.',
-      conversationalIntro: rawQ.conversationalIntro || `Welcome! We'll explore your experience across ${selectedSkills.map((s) => s.name).join(', ')}. Let's begin.`,
+      difficulty:
+        rawQ.difficulty ||
+        (experienceLevel === 'beginner'
+          ? 'beginner'
+          : experienceLevel === 'advanced'
+            ? 'advanced'
+            : 'intermediate'),
+      reasoningForQuestion: rawQ.reasoningForQuestion || 'Personalized opening calibration question.',
+      conversationalIntro:
+        rawQ.conversationalIntro ||
+        `Welcome! Let's make this a focused, realistic practice session for ${roleTitle}.`,
     }
   }
 
   /**
-   * Evaluates candidate response, produces conversational feedback, and determines next turn.
+   * Evaluates candidate response, produces natural conversational transition,
+   * and adaptively determines difficulty + follow-up or next question.
    */
   async evaluateAnswerAndDetermineNextTurn({
     session,
@@ -180,8 +241,18 @@ export class InterviewAIService {
     studentAnswer,
     studentCode,
   }) {
+    const category = session.interviewCategory || 'mixed'
     const isMainQuestionTargetMet =
       (session.mainQuestionsCount || 0) >= (session.targetMainQuestions || 7)
+
+    if (!this._hasLiveProvider()) {
+      return buildOfflineMockTurnEvaluation({
+        session,
+        currentTurn,
+        studentAnswer,
+        isMainQuestionTargetMet,
+      })
+    }
 
     const { system, user } = buildAnswerEvaluationAndNextTurnPrompt({
       session,
@@ -193,12 +264,8 @@ export class InterviewAIService {
 
     const data = await this._callGroqJSON({ system, user, maxTokens: 2500 })
 
-    const evaluation = sanitizeEvaluation(data.evaluation)
-    const conversationalFeedback =
-      typeof data.conversationalFeedback === 'string' && data.conversationalFeedback.trim()
-        ? data.conversationalFeedback.trim()
-        : 'Thank you for explaining your approach.'
-
+    const evaluation = sanitizeEvaluation(data.evaluation, category)
+    const conversationalFeedback = sanitizeConversationalFeedback(data.conversationalFeedback)
     const decision = data.decision === 'CONCLUDE' ? 'CONCLUDE' : 'CONTINUE'
 
     let nextQuestion = null
@@ -207,18 +274,21 @@ export class InterviewAIService {
       const isFollowUp = Boolean(nq.isFollowUp)
       nextQuestion = {
         questionId: `q-${Date.now()}-${(session.turns?.length || 0) + 1}`,
-        questionText: nq.questionText || 'Let us explore another aspect of this topic.',
-        questionType: nq.questionType || 'conceptual',
+        questionText: nq.questionText || 'Let us explore a practical scenario around that idea.',
+        questionType: nq.questionType || (category === 'hr' ? 'behavioral' : 'conceptual'),
         isFollowUp,
         parentTurnIndex: isFollowUp ? currentTurn.turnIndex : null,
         topicName: nq.topicName || currentTurn.topicName,
         skillName: nq.skillName || currentTurn.skillName,
-        difficulty: nq.difficulty || currentTurn.difficulty,
+        difficulty: ['beginner', 'intermediate', 'advanced'].includes(nq.difficulty)
+          ? nq.difficulty
+          : currentTurn.difficulty,
         reasoningForQuestion: nq.reasoningForQuestion || 'Adaptive progression based on previous response.',
       }
     }
 
     return {
+      isSimulated: false,
       evaluation,
       conversationalFeedback,
       decision,
@@ -226,10 +296,11 @@ export class InterviewAIService {
     }
   }
 
-  /**
-   * Generates a non-revealing progressive hint
-   */
   async generateHint({ questionText, topicName, hintsPreviouslyGiven }) {
+    if (!this._hasLiveProvider()) {
+      return `[Simulated Hint Mode] Break down what happens step by step in ${topicName} and consider edge cases before writing your full answer.`
+    }
+
     const { system, user } = buildHintPrompt({
       questionText,
       topicName,
@@ -239,38 +310,61 @@ export class InterviewAIService {
     const data = await this._callGroqJSON({ system, user, maxTokens: 800, temperature: 0.3 })
     return (
       data.hint ||
-      'Consider the order in which the runtime processes microtasks and timers, and how state changes queue between render cycles.'
+      'Think through the lifecycle order, edge cases, and concrete cause-and-effect in this scenario.'
     )
   }
 
   /**
-   * Synthesizes comprehensive final performance report
+   * Synthesizes comprehensive final performance report using strictly computed rubric scores
+   * rather than invented numerical scores.
    */
   async generateFinalReport({ session }) {
-    const { system, user } = buildFinalReportPrompt({ session })
+    const category = session.interviewCategory || 'mixed'
+    const computedDimensions = aggregateReportDimensions(session.turns, category)
+    const computedScore = computeOverallScoreFromTurns(session.turns, category)
+    const computedBand = getPerformanceBand(computedScore)
 
+    const primarySkill = session.selectedSkills?.[0] || null
+    const recommendedPracticeAction = {
+      skillId: primarySkill?.skillId || null,
+      skillName: primarySkill?.name || session.specificTopic || null,
+      topicTitle: session.specificTopic || primarySkill?.name || session.roleTitle,
+      mode: computedScore < 65 ? 'quick_practice' : 'practical_challenge',
+      difficulty:
+        computedScore >= 80
+          ? 'advanced'
+          : computedScore >= 55
+            ? 'intermediate'
+            : 'beginner',
+    }
+
+    if (!this._hasLiveProvider() || session.isSimulated) {
+      return buildOfflineMockFinalReport({
+        session,
+        computedDimensions,
+        computedScore,
+        computedBand,
+        recommendedPracticeAction,
+      })
+    }
+
+    const { system, user } = buildFinalReportPrompt({ session })
     const data = await this._callGroqJSON({ system, user, maxTokens: 3500, temperature: 0.2 })
     const rawR = data.report || {}
 
-    const overallScore = Math.max(0, Math.min(100, Math.round(Number(rawR.overallScore) || 50)))
-    const overallBand = rawR.overallBand || getPerformanceBand(overallScore)
-
     return {
-      overallScore,
-      overallBand,
-      summary: rawR.summary || 'Interview concluded. Detailed analysis prepared below.',
-      dimensionScores: {
-        technicalAccuracy: Number(rawR.dimensionScores?.technicalAccuracy) || 3,
-        conceptualUnderstanding: Number(rawR.dimensionScores?.conceptualUnderstanding) || 3,
-        practicalApplication: Number(rawR.dimensionScores?.practicalApplication) || 3,
-        problemSolving: Number(rawR.dimensionScores?.problemSolving) || 3,
-        communication: Number(rawR.dimensionScores?.communication) || 3,
-      },
+      overallScore: computedScore,
+      overallBand: computedBand,
+      summary:
+        rawR.summary ||
+        `Practice session completed (${computedScore}% overall based on answered questions). Review the turn-by-turn breakdown and missed points below.`,
+      dimensionScores: computedDimensions,
+      practiceDisclaimer:
+        'These scores reflect practice evidence from this session for self-improvement and are not official recruiter assessments.',
+      recommendedPracticeAction,
       keyStrengths: Array.isArray(rawR.keyStrengths) ? rawR.keyStrengths : [],
       keyWeaknesses: Array.isArray(rawR.keyWeaknesses) ? rawR.keyWeaknesses : [],
-      misconceptionsSummary: Array.isArray(rawR.misconceptionsSummary)
-        ? rawR.misconceptionsSummary
-        : [],
+      misconceptionsSummary: Array.isArray(rawR.misconceptionsSummary) ? rawR.misconceptionsSummary : [],
       conversationComparison: rawR.conversationComparison
         ? {
             conceptsDiscussedInChat: Array.isArray(rawR.conversationComparison.conceptsDiscussedInChat)
@@ -291,11 +385,149 @@ export class InterviewAIService {
       recommendedTopics: Array.isArray(rawR.recommendedTopics)
         ? rawR.recommendedTopics.map((item) => ({
             topic: String(item.topic || 'Core Engineering'),
-            reason: String(item.reason || 'Recommended for foundational review.'),
+            reason: String(item.reason || 'Recommended for focused revision.'),
           }))
         : [],
       generatedAt: new Date(),
     }
+  }
+}
+
+function sanitizeConversationalFeedback(raw) {
+  const txt = typeof raw === 'string' ? raw.trim() : ''
+  if (!txt || /your answer has been evaluated/i.test(txt)) {
+    return "Got it — let's explore how that plays out in the next question."
+  }
+  return txt
+}
+
+function buildOfflineMockInitialQuestion({
+  roleTitle,
+  selectedSkills,
+  experienceLevel,
+  interviewCategory,
+  specificTopic,
+  selectedProject,
+}) {
+  const skill = selectedSkills?.[0]?.name || 'Web Engineering'
+  let questionText
+  let topicName = specificTopic || skill
+  let questionType = 'conceptual'
+
+  if (interviewCategory === 'project_defence') {
+    const pTitle = selectedProject?.title || 'your recent project'
+    topicName = pTitle
+    questionType = 'project_architecture'
+    questionText = `[Simulated Offline Mode] Walk me through how you designed "${pTitle}" using ${(selectedProject?.technologies || [skill]).join(', ')} — what core technical challenge did you run into and why did you choose that approach?`
+  } else if (interviewCategory === 'hr') {
+    topicName = 'Collaboration & Ownership'
+    questionType = 'behavioral'
+    questionText = `[Simulated Offline Mode] Tell me about a team project, hackathon, or coursework assignment you are proud of as a ${roleTitle} student — how did you handle a disagreement or unexpected blocker?`
+  } else {
+    questionText = `[Simulated Offline Mode] Focusing on ${specificTopic || skill} (${experienceLevel}), explain a common pitfall developers hit in production or daily work and how you diagnose it.`
+  }
+
+  return {
+    isSimulated: true,
+    questionId: `sim-q-${Date.now()}-0`,
+    questionText,
+    questionType,
+    topicName,
+    skillName: skill,
+    difficulty: experienceLevel,
+    reasoningForQuestion: 'Offline simulated prompt (GROQ_API_KEY absent).',
+    conversationalIntro: `[Simulated Mock Mode — GROQ_API_KEY not configured] Let's practice for ${roleTitle}.`,
+  }
+}
+
+function buildOfflineMockTurnEvaluation({ session, currentTurn, studentAnswer, isMainQuestionTargetMet }) {
+  const category = session.interviewCategory || 'mixed'
+  const words = String(studentAnswer || '').trim().split(/\s+/).filter(Boolean).length
+  const verdict = words >= 20 ? 'correct' : words >= 8 ? 'partially_correct' : 'incorrect'
+  const dimScore = words >= 20 ? 4 : words >= 8 ? 3 : 2
+
+  const isHR = category === 'hr'
+  const rawEval = {
+    verdict,
+    dimensions: {
+      technicalAccuracy: isHR ? null : dimScore,
+      conceptualUnderstanding: isHR ? null : dimScore,
+      practicalApplication: isHR ? null : dimScore,
+      problemSolving: dimScore,
+      communication: Math.min(5, dimScore + 1),
+      projectUnderstanding: category === 'project_defence' ? dimScore : null,
+      behavioralQuality: isHR ? dimScore : null,
+    },
+    positiveEvidence: words >= 8 ? ['Provided a structured response addressing the prompt'] : [],
+    improvementEvidence: words < 20 ? ['Add deeper concrete details, trade-offs, or examples'] : [],
+    misconceptionsIdentified: [],
+    evaluatorNotes: '[Simulated Offline Mode] Heuristic evaluation (configure GROQ_API_KEY for live Groq evaluation).',
+  }
+
+  const nextDiff =
+    verdict === 'correct'
+      ? currentTurn.difficulty === 'beginner'
+        ? 'intermediate'
+        : 'advanced'
+      : verdict === 'incorrect'
+        ? 'beginner'
+        : currentTurn.difficulty
+
+  const decision = isMainQuestionTargetMet || session.turns.length >= 4 ? 'CONCLUDE' : 'CONTINUE'
+
+  return {
+    isSimulated: true,
+    evaluation: sanitizeEvaluation(rawEval, category),
+    conversationalFeedback:
+      verdict === 'incorrect'
+        ? `[Simulated Mode] Let's break down the fundamentals of ${currentTurn.topicName} together in a quick follow-up.`
+        : `[Simulated Mode] Thanks for walking through that — let's build on ${currentTurn.topicName} next.`,
+    decision,
+    nextQuestion:
+      decision === 'CONTINUE'
+        ? {
+            questionId: `sim-q-${Date.now()}-${session.turns.length}`,
+            questionText:
+              verdict === 'incorrect'
+                ? `[Simulated Follow-up] What is the core purpose of ${currentTurn.topicName} at its simplest level, and when would you reach for it?`
+                : `[Simulated Next (${nextDiff})] How would you handle edge cases or trade-offs when applying ${currentTurn.topicName} in a larger app?`,
+            questionType: isHR ? 'behavioral' : 'scenario',
+            isFollowUp: verdict !== 'correct',
+            parentTurnIndex: verdict !== 'correct' ? currentTurn.turnIndex : null,
+            topicName: currentTurn.topicName,
+            skillName: currentTurn.skillName,
+            difficulty: nextDiff,
+            reasoningForQuestion: 'Offline simulated adaptive turn.',
+          }
+        : null,
+  }
+}
+
+function buildOfflineMockFinalReport({
+  session,
+  computedDimensions,
+  computedScore,
+  computedBand,
+  recommendedPracticeAction,
+}) {
+  return {
+    overallScore: computedScore,
+    overallBand: computedBand,
+    summary: `[Simulated Offline Mode] Completed ${session.turns.length} turn(s) at ${computedScore}% based on heuristic offline scoring. Configure GROQ_API_KEY in server/.env for live AI critique.`,
+    dimensionScores: computedDimensions,
+    practiceDisclaimer:
+      'Simulated offline practice feedback — scores are for self-improvement only and not official recruiter assessments.',
+    recommendedPracticeAction,
+    keyStrengths: ['Completed structured practice turn(s) in CareerLaunch Studio'],
+    keyWeaknesses: ['Run with live Groq API enabled for deeper technical nuance analysis'],
+    misconceptionsSummary: [],
+    recommendedTopics: [
+      {
+        topic: session.specificTopic || session.selectedSkills?.[0]?.name || 'Core Practice',
+        reason: 'Continue reinforcing concepts with Quick Practice & Practical Challenges.',
+      },
+    ],
+    generatedAt: new Date(),
   }
 }
 

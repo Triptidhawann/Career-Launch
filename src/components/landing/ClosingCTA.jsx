@@ -33,8 +33,8 @@ export function ClosingCTA() {
             <span>{isAuthenticated ? 'Go to Dashboard' : 'Get Started'}</span>
             <ArrowRight size={16} strokeWidth={2.4} />
           </Link>
-          <a href="#cinematic-story" className="btn btn-outline-light" style={{ padding: '0.9rem 1.85rem' }}>
-            <span>Explore CareerLaunch</span>
+          <a href="#how-it-works" className="btn btn-outline-light" style={{ padding: '0.9rem 1.85rem' }}>
+            <span>How It Works</span>
           </a>
         </div>
 

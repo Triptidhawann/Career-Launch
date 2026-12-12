@@ -88,9 +88,9 @@ export function SignupPage() {
 
   return (
     <AuthLayout
-      eyebrow="Student Registration"
-      title="Create your account"
-      subtitle="Begin your structured path toward placement readiness and opportunity discovery."
+      eyebrow="Create Account"
+      title="Get started with CareerLaunch"
+      subtitle="Set up your account to start building skills and preparing for interviews."
       footerPrompt={
         <span>
           Already have an account?{' '}

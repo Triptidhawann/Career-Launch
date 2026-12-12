@@ -1,264 +1,207 @@
-# CareerLaunch — From Ambition to Opportunity
+# CareerLaunch
 
-[![React](https://img.shields.io/badge/React-19.3-61dafb?logo=react&logoColor=black)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![JavaScript](https://img.shields.io/badge/JavaScript-ES2023-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-[![Node.js](https://img.shields.io/badge/Node.js-22.x-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Express](https://img.shields.io/badge/Express-4.21-000000?logo=express&logoColor=white)](https://expressjs.com/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose_8.9-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
-[![Firebase](https://img.shields.io/badge/Firebase-Auth_13.1-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/)
-[![GSAP](https://img.shields.io/badge/GSAP-3.15-88CE02?logo=greensock&logoColor=white)](https://greensock.com/gsap/)
+**CareerLaunch** is an AI-powered career development and technical learning platform built for students and early-career developers. It connects role and skill selection, personalized 5-question learning onboarding, persistent learning journeys and roadmaps, a streaming AI Learning Assistant, adaptive skill practice, and an adaptive Mock Interview Studio in a unified web application.
 
-**CareerLaunch** is an editorial, full-stack career-readiness and placement preparation platform engineered to help college students bridge the gap between campus ambition and verified placement offers. Built with modern JavaScript (ES Modules), React 19, and Node.js Express.
+![React](https://img.shields.io/badge/React-19.3-20382D?style=flat-square&logo=react)
+![Vite](https://img.shields.io/badge/Vite-8.3-20382D?style=flat-square&logo=vite)
+![Express](https://img.shields.io/badge/Express-4.21-20382D?style=flat-square&logo=express)
+![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose_8.9-20382D?style=flat-square&logo=mongodb)
+![Firebase Auth](https://img.shields.io/badge/Firebase-Auth_13.1-C77D5D?style=flat-square&logo=firebase)
 
 ---
 
-## Key Features
+## Core Capabilities
 
-- **Editorial Design System**: Crafted with a distinct warm editorial aesthetic (Warm Ivory, Deep Forest, Muted Terracotta, Soft Sage, Sand, and Charcoal). Strictly plain CSS with zero Tailwind or neon frameworks.
-- **Dynamic Cinematic Storytelling**: Rich GSAP-driven scroll animations, interactive role blueprints, and interactive interview practice previews.
-- **Robust Firebase Authentication**:
-  - Secure Email and Password registration and sign-in.
-  - 30-day "Remember me" session persistence (`browserLocalPersistence` vs. `browserSessionPersistence`).
-  - Real-time password recovery & reset links.
-  - Email verification enforcement with resend cooldown timers.
-- **Four-Step Student Onboarding Wizard**:
-  - **Step 1: Academic & Contact Baseline** (Degree, Branch, College, Semester, CGPA).
-  - **Step 2: Technical Skills & Proficiencies** (Curated placement skill selectors with Beginner, Intermediate, and Advanced self-assessment).
-  - **Step 3: Showcase Projects & Industry Credentials** (Project repositories, live demos, and certification details).
-  - **Step 4: Placement Goals & Career Preferences** (Target roles, work mode: Remote/Hybrid/On-site, employment type: Full-time/Internship, target locations, and CTC expectations).
-  - Auto-draft prefilling and automatic redirection for already-onboarded students.
-- **Comprehensive Student Workspace & Dashboard**:
-  - **Profile Completeness Calculator**: Real-time weighted algorithm (Academic 40% + Skills 20% + Projects 20% + Credentials 10% + Career Targets 10%).
-  - **Honest Interview Readiness Metrics**: Displays "Not Assessed Yet" with clear benchmarking prerequisites to avoid fabricated student metrics.
-  - **Five-Tab Profile Management Modal**: Seamless in-place updates for Academic, Personal, Skills, Projects, Certifications, and Career Preferences.
-- **Secure RESTful Backend API**:
-  - Token verification via Firebase Admin SDK with bearer authorization middleware.
-  - Dedicated MongoDB datastore with Mongoose validation, indexes, and schema timestamps.
-  - Automatic UID-email identity synchronization and graceful error handling.
+- **Authentication & Student Onboarding (`/signup`, `/login`, `/verify-email`, `/onboarding`)**: Firebase Authentication (Email/Password and Google OAuth) synced with MongoDB student profiles capturing target role, academic background, skills, and saved projects.
+- **Role & Technology Stack Selection (`/interview-preparation`, `/interview-preparation/:roleId/skills`)**: Target role selection (such as Frontend Developer, Backend Developer, Full Stack Developer, Software Engineer, Data Analyst, Data Scientist, DevOps Engineer, and Mobile App Developer), recommended roles based on student profile, multi-skill selection, search, and custom skill creation.
+- **5-Question Personalized Onboarding & Roadmaps (`/interview-preparation/:roleId/assessment`, `/interview-preparation/:roleId/roadmap/:roadmapId`)**: Captures self-reported familiarity, project history, learning objective, daily time commitment, and learning direction without requiring a pre-learning diagnostic quiz, then generates a stage-by-stage personalized roadmap.
+- **Persistent Learning Journeys (`/api/journeys`)**: Returning students can **Resume** an existing journey (preserving roadmap stage, completed topics, and chat thread), **Update Preferences** (re-generating the roadmap while reconciling compatible progress), or **Start a New Journey** while preserving archived journeys.
+- **AI Learning Assistant (`/interview-preparation/:roleId/assistant`, `.../assistant/:sessionId`)**: Multi-conversation workspace with collapsible history sidebar (grouped by date, search, rename, delete), SSE streaming responses powered by Groq, Markdown + GFM tables + KaTeX math rendering, syntax-highlighted code blocks with copy actions, regenerate, user message edit-and-resubmit, feedback, and learning modes.
+- **Adaptive Skill Practice (`/practice`, `/practice/:roleId`)**: Lesson-linked and standalone adaptive practice sessions supporting Quick Practice and Practical Challenges with structured answer evaluation, explanations, score breakdowns, persistent attempt history, and retry-incorrect flows.
+- **Personalized Mock Interview Studio (`/interview-studio`, `/interview-studio/:interviewSessionId`)**: Adaptive interviewer supporting four primary formats — **Technical Interview** (selected skills or specific topic), **Project Defence** (grounded in the student's saved projects), **HR Interview**, and **Mixed Interview** — with live hints, question skipping, pause/resume, and structured evaluation reports.
+- **Command Dashboard, Activity History & Profile (`/dashboard`, `/history`, `/profile`, `/overview`)**: Unified student workspace displaying active learning journeys, recent practice and interview activity, chronological activity filtering, and profile/project management.
 
 ---
 
-## Technology Stack
+## Tech Stack
 
 ### Frontend
-- **Framework**: React 19
-- **Build Tool**: Vite 8
-- **Language**: Native JavaScript (ES2023 / JSX)
-- **Routing**: React Router DOM v7
-- **Animations**: GSAP (GreenSock) & ScrollTrigger
-- **Iconography**: Lucide React
-- **Styling**: Pure CSS3 with custom CSS Custom Properties (Variables)
-- **Linter**: Oxlint (0 errors, 0 warnings)
+- **Framework**: React `19.3` (JavaScript ES Modules) with Vite `8.3` and React Router `7.18`
+- **Authentication**: Firebase Web SDK (`firebase` `13.1`)
+- **AI Content Rendering**: `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `katex`, `highlight.js`
+- **UI & Motion**: `lucide-react`, `framer-motion`, `gsap`
+- **Linting**: `oxlint`
 
 ### Backend
-- **Runtime**: Node.js 22 (Native ES Modules with `--watch`)
-- **Server Framework**: Express.js 4
-- **Database**: MongoDB with Mongoose 8 (Dedicated instance on port `27018`)
-- **Authentication**: Firebase Admin SDK 14
-- **Security & Middleware**: CORS, Dotenv, Bearer Token Auth Middleware
+- **Runtime & Framework**: Node.js (ESM) + Express `4.21`
+- **Database**: MongoDB with Mongoose `8.9`
+- **Auth Verification**: Firebase Admin SDK (`firebase-admin` `14.5`)
+- **AI Inference**: Groq API (`GROQ_API_KEY`, configurable `GROQ_MODEL`)
 
 ---
 
 ## Repository Structure
 
 ```text
-CareerLaunch/
-├── index.html                   # HTML5 Entry Point
-├── jsconfig.json                # IDE Module Resolution & Path Mapping (@/*)
-├── package.json                 # Frontend dependencies and root scripts
-├── vite.config.js               # Native Vite ES Module configuration & dev proxy
+Career-Launch/
+├── index.html                  # App entry HTML & font imports
+├── package.json                # Frontend scripts & dependencies
+├── vite.config.js              # Vite config & /api proxy to 127.0.0.1:5000
+├── .env.example                # Frontend Firebase env variable template
+├── scripts/                    # Local PowerShell service helpers
+│   ├── start-careerlaunch.ps1
+│   ├── check-careerlaunch.ps1
+│   └── stop-careerlaunch.ps1
 ├── src/
-│   ├── main.jsx                 # React root initialization (React StrictMode)
-│   ├── App.jsx                  # Application routing & ProtectedRoute wrappers
-│   ├── components/
-│   │   ├── auth/
-│   │   │   ├── AuthLayout.jsx   # Split-panel editorial authentication layout
-│   │   │   └── ProtectedRoute.jsx # Auth, email verification & onboarding guards
-│   │   ├── landing/             # Modular landing page sections
-│   │   │   ├── Hero.jsx
-│   │   │   ├── CinematicStory.jsx
-│   │   │   ├── InterviewPrep.jsx
-│   │   │   ├── Opportunities.jsx
-│   │   │   ├── HowItWorks.jsx
-│   │   │   └── ClosingCTA.jsx
-│   │   └── layout/
-│   │       ├── Navbar.jsx       # Responsive header with user state & navigation
-│   │       └── Footer.jsx       # Platform links, resources, and copyright
-│   ├── contexts/
-│   │   ├── AuthContext.jsx      # Firebase auth provider & state management
-│   │   └── authContextDef.js    # Auth context definition
-│   ├── hooks/
-│   │   └── useAuth.js           # useAuth consumer hook
-│   ├── lib/
-│   │   ├── api.js               # Fetch wrapper with Bearer token injection
-│   │   ├── firebase.js          # Client Firebase SDK setup & error mapper
-│   │   ├── gsap.js              # GSAP & ScrollTrigger initialization
-│   │   └── utils.js             # Shared helpers
-│   ├── pages/                   # Application page views
-│   │   ├── LandingPage.jsx
-│   │   ├── LoginPage.jsx
-│   │   ├── SignupPage.jsx
-│   │   ├── ForgotPasswordPage.jsx
-│   │   ├── VerifyEmailPage.jsx
-│   │   ├── OnboardingPage.jsx
-│   │   └── StudentDashboardPage.jsx
-│   └── styles/
-│       ├── global.css           # Design tokens, reset, typography & buttons
-│       ├── navbar.css
-│       ├── footer.css
-│       ├── landing.css
-│       ├── auth.css
-│       ├── onboarding.css
-│       └── dashboard.css
-└── server/                      # Node.js + Express Backend
-    ├── package.json             # Backend dependencies and scripts
-    ├── .env                     # Server environment variables (port 5000)
+│   ├── assets/                 # Static assets
+│   ├── components/             # Landing, layout, UI primitives, assessment, futuristic & assistant UI
+│   ├── contexts/               # React contexts (e.g. AuthContext)
+│   ├── data/                   # Role and skill taxonomy definitions
+│   ├── features/               # Feature-specific modules
+│   ├── hooks/                  # Custom React hooks
+│   ├── lib/                    # API client and Firebase config
+│   ├── pages/                  # Route pages (Dashboard, Learning Assistant, Practice, Interview Studio, etc.)
+│   ├── styles/                 # Brand design tokens, layout & module stylesheets
+│   └── types/                  # Shared constants / schemas
+└── server/
+    ├── package.json            # Backend scripts & dependencies
     └── src/
-        ├── index.js             # Express app entry point & graceful shutdown
-        ├── config/
-        │   ├── db.js            # Mongoose connection manager (port 27018)
-        │   └── firebaseAdmin.js # Firebase Admin initialization & token verifier
-        ├── controllers/
-        │   └── profileController.js # Profile retrieval, onboarding, and updates
-        ├── middleware/
-        │   └── authMiddleware.js    # Bearer token validation middleware
-        ├── models/
-        │   └── StudentProfile.js    # Mongoose schema for student records
-        └── routes/
-            └── profileRoutes.js     # /api/profile endpoint routes
+        ├── config/             # Environment, database & Firebase Admin setup
+        ├── controllers/        # Auth/profile, learning, assessment, journey, practice, interview & history handlers
+        ├── data/               # Backend role/skill data & lesson content
+        ├── middleware/         # Firebase token verification & rate limiters
+        ├── models/             # Mongoose schemas (LearningJourney, PersonalizedRoadmap, PracticeSession, InterviewSession, etc.)
+        ├── routes/             # Express API routers
+        ├── scripts/            # Backend utility scripts
+        ├── services/           # AI providers, journey persistence, practice & interview engines
+        └── utils/              # Shared helpers
 ```
 
 ---
 
-## Getting Started
+## Local Development Setup
 
 ### Prerequisites
+- **Node.js** (v18+ recommended) and **npm**
+- **MongoDB** (configured locally on `127.0.0.1:27018` or your `MONGODB_URI`)
+- **Firebase Project** (Web App credentials + optional Firebase Admin credentials for server verification)
+- **Groq API Key** (for live AI generation, roadmaps, adaptive practice, and interviews)
 
-- **Node.js**: v20+ (v22 recommended)
-- **MongoDB**: Community Server (configured on port `27018`)
-- **Git**
-
----
-
-### 1. Clone the Repository
+### 1. Install Dependencies
 
 ```bash
-git clone https://github.com/Triptidhawann/Career-Launch.git
-cd Career-Launch
+# Install frontend dependencies
+npm install
+
+# Install backend dependencies
+npm --prefix server install
 ```
 
----
+### 2. Configure Environment Variables
 
-### 2. Environment Configuration
+Never commit `.env` or `server/.env` files. Create them locally using the templates/keys below:
 
-#### Root Frontend `.env`
-Create a `.env` file in the project root:
-
+**Frontend (`.env` in repository root, see [`.env.example`](./.env.example)):**
 ```env
-VITE_FIREBASE_API_KEY=your_firebase_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+VITE_FIREBASE_API_KEY=your_api_key_here
+VITE_FIREBASE_AUTH_DOMAIN=your_project_id.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
+VITE_FIREBASE_STORAGE_BUCKET=your_project_id.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
-VITE_FIREBASE_APP_ID=your_app_id
+VITE_FIREBASE_APP_ID=your_app_id_here
 ```
 
-#### Backend `server/.env`
-Create a `.env` file inside `server/`:
-
+**Backend (`server/.env` inside `server/`):**
 ```env
 PORT=5000
-CLIENT_ORIGIN=http://localhost:5173
+NODE_ENV=development
 MONGODB_URI=mongodb://127.0.0.1:27018/careerlaunch
+CLIENT_ORIGIN=http://localhost:5173
 FIREBASE_PROJECT_ID=your_project_id
+# Optional JSON string for Firebase Admin service account if not using default credentials:
+# FIREBASE_SERVICE_ACCOUNT_KEY=...
+AI_PROVIDER=groq
+AI_GENERATION_ENABLED=true
+GROQ_API_KEY=your_groq_api_key
+# Optional overrides:
+# GROQ_MODEL=...
+# ADMIN_UIDS=...
+# ADMIN_EMAILS=...
 ```
 
----
+### 3. Start Services
 
-### 3. Install Dependencies
-
-Install root (frontend) and server dependencies:
+Run MongoDB, the Express backend (`http://localhost:5000`), and the Vite frontend (`http://localhost:5173` — proxies `/api` requests to `127.0.0.1:5000`):
 
 ```bash
-# Frontend dependencies
-npm install
+# Terminal 1: Start MongoDB (if using local Windows config)
+npm --prefix server run db:start
 
-# Backend dependencies
-cd server
-npm install
-cd ..
-```
-
----
-
-### 4. Running the Database & Services
-
-#### A. Start MongoDB (Port 27018)
-```powershell
-mongod --config "C:\data\careerlaunch\mongod.cfg"
-```
-
-#### B. Start Backend API Server
-In a terminal:
-```bash
+# Terminal 2: Start Backend API (watch mode)
 npm run server
-# or: cd server && npm run dev
-```
-The API will be accessible at `http://localhost:5000/api` (Health check: `http://localhost:5000/api/health`).
 
-#### C. Start Frontend Development Server
-In another terminal:
-```bash
+# Terminal 3: Start Frontend Dev Server
 npm run dev
 ```
-Open `http://localhost:5173/` in your browser.
+
+Or on Windows PowerShell, use the included lifecycle scripts:
+
+```bash
+npm run start:careerlaunch
+npm run check:careerlaunch
+npm run stop:careerlaunch
+```
 
 ---
 
 ## Available Scripts
 
-### Root Project
-| Script | Command | Description |
-| :--- | :--- | :--- |
-| `npm run dev` | `vite` | Starts Vite development server on `http://localhost:5173` |
-| `npm run build` | `vite build` | Compiles production assets into `dist/` |
-| `npm run preview` | `vite preview` | Previews production build locally |
-| `npm run lint` | `oxlint` | Runs fast Oxlint analysis across the codebase |
-| `npm run server` | `npm --prefix server run dev` | Starts backend development server |
-
-### Server Directory (`server/`)
-| Script | Command | Description |
-| :--- | :--- | :--- |
-| `npm run dev` | `node --watch src/index.js` | Runs Express server with native auto-restart on changes |
-| `npm run start` | `node src/index.js` | Runs Express server in production mode |
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Starts Vite development server (`localhost:5173`) |
+| `npm run build` | Builds production bundle into `dist/` |
+| `npm run preview` | Previews the production Vite build |
+| `npm run lint` | Runs `oxlint` across the frontend source |
+| `npm run server` | Starts the Express backend (`server/src/index.js`) with `--watch` |
+| `npm run start:careerlaunch` | Starts MongoDB, backend, and frontend via PowerShell |
+| `npm run check:careerlaunch` | Checks local service health |
+| `npm run stop:careerlaunch` | Stops managed local background processes |
 
 ---
 
-## API Endpoints
+## Frontend Routes
 
-All profile endpoints require a valid Firebase ID token passed via `Authorization: Bearer <token>`.
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Health check reporting service status and MongoDB connection |
-| `GET` | `/api/profile/status` | Returns whether the user has completed onboarding |
-| `GET` | `/api/profile/me` | Retrieves the authenticated student's full profile |
-| `POST` | `/api/profile/onboarding` | Submits initial onboarding data and marks onboarding complete |
-| `PUT` | `/api/profile/me` | Updates profile fields (education, skills, projects, preferences) |
+| Route | Purpose |
+| --- | --- |
+| `/` | Landing page |
+| `/overview` | Platform overview |
+| `/signup`, `/login`, `/forgot-password`, `/verify-email` | Authentication & email verification |
+| `/onboarding` | Initial student profile onboarding |
+| `/dashboard` | Student command dashboard |
+| `/profile` | Student profile, preferences & saved projects |
+| `/interview-preparation` | Career role selection & active track management |
+| `/interview-preparation/:roleId/skills` | Skill stack selection & custom skills |
+| `/interview-preparation/:roleId/assessment` | 5-question learning personalization onboarding |
+| `/interview-preparation/:roleId/assessment/:skillId` | Skill-specific onboarding / journey decision view |
+| `/interview-preparation/:roleId/roadmap/:roadmapId` | Personalized learning roadmap & topic progress |
+| `/interview-preparation/:roleId/assistant` | AI Learning Assistant workspace |
+| `/interview-preparation/:roleId/assistant/:sessionId` | Persistent AI conversation thread |
+| `/practice`, `/practice/:roleId` | Adaptive Skill Practice & Practical Challenges |
+| `/interview-studio`, `/interview-studio/:interviewSessionId` | Personalized Mock Interview Studio & reports |
+| `/history` | Unified activity history (learning, practice, interviews) |
 
 ---
 
-## Technology Migration Summary
+## Backend API Groups
 
-The project was cleanly converted from a legacy TypeScript setup to 100% native JavaScript and JSX:
-- All `.ts` and `.tsx` source files converted to `.js` and `.jsx`.
-- Removed TypeScript compilation overhead (`tsc -b`), reducing build times to ~1.05s.
-- Native Node.js 22 ES Modules with `--watch` on backend (no `tsx` or transpile steps required).
-- Verified with zero linting errors and 100% route, integration, and database integrity.
+All endpoints below are mounted under `/api` in `server/src/index.js`:
 
----
-
-## License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+- **`/api/health`** — Server health check
+- **`/api/profile`** — Authenticated student profile, onboarding sync, and project records
+- **`/api/prep` & `/api/lessons` & `/api/admin/*`** — Role preparation metadata, curated lesson retrieval, ingestion, and admin tooling
+- **`/api/journeys`** — Persistent learning journey overview, skill journey lookup, start-new, onboarding draft/completion, preference updates, resume, and archive (`/overview`, `/skill/:roleId/:skillId`, `/start-new`, `/complete-onboarding`, `/:journeyId/resume`, `/:journeyId/preferences`, `/:journeyId/archive`)
+- **`/api/assessment`** — 5-question onboarding completion, roadmap generation, topic status updates, and assistant handoff
+- **`/api/learning`** — Skill selections, multi-conversation CRUD, SSE streaming replies, message regeneration, edit-and-resubmit, feedback, and session initiation
+- **`/api/practice`** — Adaptive practice profile, history, session start, answer submission, evaluation, and retry-incorrect workflows
+- **`/api/interview`** — Studio context, contextual/standalone session start, answer submission, hints, skip, pause, retry, conclude, and report generation
+- **`/api/history`** — Unified cross-module activity timeline (`/unified`)

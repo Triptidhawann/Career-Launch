@@ -2,6 +2,9 @@ import mongoose from 'mongoose'
 import { StudentSkillSelection } from '../models/StudentSkillSelection.js'
 import { LearningSession } from '../models/LearningSession.js'
 import { LearningMessage } from '../models/LearningMessage.js'
+import { StudentProfile } from '../models/StudentProfile.js'
+import { SkillAssessment } from '../models/SkillAssessment.js'
+import { PersonalizedRoadmap } from '../models/PersonalizedRoadmap.js'
 import { learningAssistantService } from '../services/ai/learningAssistantService.js'
 import { generateConversationTitle } from '../utils/conversationTitleGenerator.js'
 import {
@@ -664,6 +667,26 @@ export async function getLearningSession(req, res) {
       return res.status(403).json({ error: 'Forbidden: You do not have access to this learning session.' })
     }
 
+    const assessmentContext = await loadStudentPersonalizationContext(firebaseUid, session.roleId)
+    const completedAssessments = (assessmentContext.assessments || []).filter(
+      (a) => a.status === 'completed',
+    )
+    const onboardedAssessments = (assessmentContext.assessments || []).filter(
+      (a) => a.status === 'onboarded',
+    )
+
+    const linkedRoadmapId = session.currentLearningContext?.generatedRoadmap?.roadmapId?.toString()
+    const activeSkill = session.currentLearningContext?.activeSkill
+    const activeRoadmap =
+      (linkedRoadmapId &&
+        (assessmentContext.roadmaps || []).find((r) => r._id.toString() === linkedRoadmapId)) ||
+      (activeSkill &&
+        (assessmentContext.roadmaps || []).find(
+          (r) => r.skillName?.toLowerCase() === activeSkill.toLowerCase(),
+        )) ||
+      assessmentContext.roadmaps?.[0] ||
+      null
+
     return res.status(200).json({
       success: true,
       session: {
@@ -676,6 +699,43 @@ export async function getLearningSession(req, res) {
         selectedSkills: session.selectedSkills,
         customSkills: session.customSkills,
         currentLearningContext: session.currentLearningContext,
+        personalizationSummary: {
+          onboardedSkills: onboardedAssessments.map((a) => ({
+            assessmentId: a._id,
+            skillId: a.skillId,
+            skillName: a.skillName,
+            selfAssessment: a.selfAssessment || {},
+            interpretedProfile: a.interpretedProfile || {},
+          })),
+          assessedSkills: completedAssessments.map((a) => ({
+            skillId: a.skillId,
+            skillName: a.skillName,
+            overallLevel: a.skillProfile?.overallLevel,
+            overallScore: a.skillProfile?.overallScore,
+            strongAreas: a.skillProfile?.strongAreas || [],
+            weakAreas: a.skillProfile?.weakAreas || [],
+            unassessedConcepts: a.skillProfile?.unassessedConcepts || [],
+          })),
+          activeRoadmap: activeRoadmap
+            ? {
+                roadmapId: activeRoadmap._id,
+                title: activeRoadmap.title,
+                summary: activeRoadmap.summary || '',
+                skillId: activeRoadmap.skillId,
+                skillName: activeRoadmap.skillName,
+                basedOnSelfReport: activeRoadmap.basedOnSelfReport !== false,
+                targetExperienceLevel: activeRoadmap.targetExperienceLevel || null,
+                estimatedTotalHours: activeRoadmap.estimatedTotalHours || null,
+                personalizationNotes: activeRoadmap.personalizationNotes || [],
+                recommendedProjects: activeRoadmap.recommendedProjects || [],
+                progressPercent: activeRoadmap.progressPercent || 0,
+                currentStageId: activeRoadmap.currentStageId || null,
+                recommendedTopicId: activeRoadmap.recommendedTopicId || null,
+                lastVisitedTopicId: activeRoadmap.lastVisitedTopicId || null,
+                stages: activeRoadmap.stages || [],
+              }
+            : null,
+        },
         createdAt: session.createdAt,
         updatedAt: session.updatedAt,
       },
@@ -821,12 +881,15 @@ export async function sendLearningMessage(req, res) {
         content: m.content,
       }))
 
+    const assessmentContext = await loadStudentPersonalizationContext(firebaseUid, session.roleId)
+
     let aiResult
     try {
       aiResult = await learningAssistantService.generateAssistantResponse({
         session,
         userMessage: trimmedContent,
         conversationHistory,
+        assessmentContext,
       })
     } catch (aiErr) {
       console.error('[LearningController] AI generation error:', aiErr)
@@ -885,6 +948,422 @@ export async function sendLearningMessage(req, res) {
 }
 
 /**
+ * Loads persisted student profile, skill assessments, and personalized roadmaps for AI mentor personalization.
+ */
+async function loadStudentPersonalizationContext(firebaseUid, roleId) {
+  try {
+    const [studentProfile, assessments, roadmaps] = await Promise.all([
+      StudentProfile.findOne({ firebaseUid }).lean(),
+      SkillAssessment.find({ firebaseUid, roleId }).sort({ updatedAt: -1 }).limit(10).lean(),
+      PersonalizedRoadmap.find({ firebaseUid, roleId }).sort({ updatedAt: -1 }).limit(5).lean(),
+    ])
+    return { studentProfile, assessments, roadmaps }
+  } catch (err) {
+    console.warn('[LearningController] Could not load personalization context:', err.message)
+    return { studentProfile: null, assessments: [], roadmaps: [] }
+  }
+}
+
+/**
+ * Formats a LearningMessage document for client consumption.
+ */
+function formatClientMessage(m) {
+  return {
+    id: m._id,
+    role: m.role,
+    content: m.content,
+    type: m.type,
+    structuredData: m.structuredData,
+    suggestedActions: m.suggestedActions,
+    createdAt: m.createdAt,
+    providerModel: m.providerMetadata?.model,
+  }
+}
+
+/**
+ * Validates auth, sessionId, and session ownership.
+ */
+async function loadOwnedSession(req, res) {
+  const firebaseUid = req.user?.uid
+  const { sessionId } = req.params
+
+  if (!firebaseUid) {
+    res.status(401).json({ error: 'Unauthorized: Missing user authentication.' })
+    return null
+  }
+
+  if (!mongoose.isValidObjectId(sessionId)) {
+    res.status(404).json({ error: 'Learning session not found.' })
+    return null
+  }
+
+  const session = await LearningSession.findById(sessionId)
+  if (!session || session.status === 'deleted') {
+    res.status(404).json({ error: 'Learning session not found.' })
+    return null
+  }
+
+  if (session.firebaseUid !== firebaseUid) {
+    res.status(403).json({ error: 'Forbidden: You do not have access to this learning session.' })
+    return null
+  }
+
+  return { session, firebaseUid }
+}
+
+/**
+ * Writes an SSE event frame safely.
+ */
+function writeSseEvent(res, eventName, data) {
+  if (res.writableEnded) return
+  res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`)
+}
+
+/**
+ * Shared SSE streaming pipeline for send, regenerate, and edit-resubmit.
+ */
+async function streamAssistantReply({ res, session, firebaseUid, userMessage, learningMode = null }) {
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-cache, no-transform')
+  res.setHeader('Connection', 'keep-alive')
+  res.setHeader('X-Accel-Buffering', 'no')
+  res.flushHeaders?.()
+
+  const abortController = new AbortController()
+  let completed = false
+
+  const handleClientClose = () => {
+    if (!completed) {
+      abortController.abort()
+    }
+  }
+  res.on('close', handleClientClose)
+
+  writeSseEvent(res, 'meta', {
+    userMessage: formatClientMessage(userMessage),
+    conversationTitle: session.title,
+  })
+
+  const recentMessages = await LearningMessage.find({ sessionId: session._id })
+    .sort({ createdAt: -1 })
+    .limit(10)
+
+  const conversationHistory = recentMessages
+    .reverse()
+    .filter((m) => String(m._id) !== String(userMessage._id))
+    .map((m) => ({
+      role: m.role,
+      content: m.content,
+    }))
+
+  const assessmentContext = await loadStudentPersonalizationContext(firebaseUid, session.roleId)
+
+  let aiResult
+  try {
+    aiResult = await learningAssistantService.generateAssistantResponseStream({
+      session,
+      userMessage: userMessage.content,
+      conversationHistory,
+      learningMode,
+      assessmentContext,
+      signal: abortController.signal,
+      onStatus: (phase) => writeSseEvent(res, 'status', { phase }),
+      onDelta: (text) => writeSseEvent(res, 'delta', { text }),
+    })
+  } catch (aiErr) {
+    completed = true
+    res.off('close', handleClientClose)
+    console.error('[LearningController] AI stream generation error:', aiErr)
+    writeSseEvent(res, 'error', {
+      error: 'AI Learning Assistant generation temporarily failed. Your message has been saved.',
+      userMessageId: userMessage._id,
+      details: aiErr.message,
+    })
+    res.end()
+    return
+  }
+
+  completed = true
+  res.off('close', handleClientClose)
+
+  // Save full or partial assistant response if non-empty
+  const replyText = (aiResult?.reply || '').trim()
+  if (aiResult?.aborted) {
+    if (replyText.length > 0) {
+      await LearningMessage.create({
+        sessionId: session._id,
+        firebaseUid,
+        role: 'assistant',
+        content: aiResult.reply,
+        type: 'text',
+        structuredData: null,
+        suggestedActions: [],
+        providerMetadata: aiResult.providerMetadata || {},
+      })
+    }
+    if (!res.writableEnded) res.end()
+    return
+  }
+
+  const assistantMessage = await LearningMessage.create({
+    sessionId: session._id,
+    firebaseUid,
+    role: 'assistant',
+    content: aiResult.reply,
+    type: aiResult.type || 'text',
+    structuredData: aiResult.structuredData || null,
+    suggestedActions: aiResult.suggestedActions || [],
+    providerMetadata: aiResult.providerMetadata || {},
+  })
+
+  if (aiResult.type === 'roadmap' && aiResult.structuredData?.roadmap) {
+    session.currentLearningContext.generatedRoadmap = aiResult.structuredData.roadmap
+    session.markModified('currentLearningContext')
+    await session.save()
+  }
+
+  writeSseEvent(res, 'done', {
+    success: true,
+    userMessage: formatClientMessage(userMessage),
+    assistantMessage: formatClientMessage(assistantMessage),
+    conversationTitle: session.title,
+  })
+  res.end()
+}
+
+/**
+ * POST /api/learning/sessions/:sessionId/messages/stream
+ * POST /api/learning/conversations/:sessionId/messages/stream
+ * Streams AI mentor response via Server-Sent Events (SSE).
+ */
+export async function sendLearningMessageStream(req, res) {
+  try {
+    const owned = await loadOwnedSession(req, res)
+    if (!owned) return
+    const { session, firebaseUid } = owned
+
+    const { content, learningMode = null } = req.body
+    if (!content || typeof content !== 'string' || !content.trim()) {
+      return res.status(400).json({ error: 'Message content cannot be blank.' })
+    }
+
+    const trimmedContent = content.trim()
+    if (trimmedContent.length > 2000) {
+      return res.status(400).json({ error: 'Message exceeds maximum limit of 2000 characters.' })
+    }
+
+    const lastMsg = await LearningMessage.findOne({ sessionId: session._id }).sort({ createdAt: -1 })
+    let userMessage
+    if (lastMsg && lastMsg.role === 'user' && lastMsg.content.trim() === trimmedContent) {
+      userMessage = lastMsg
+    } else {
+      userMessage = await LearningMessage.create({
+        sessionId: session._id,
+        firebaseUid,
+        role: 'user',
+        content: trimmedContent,
+        type: 'text',
+      })
+    }
+
+    const messageCount = await LearningMessage.countDocuments({ sessionId: session._id, role: 'user' })
+    const isFirstUserMessage = messageCount <= 1
+    if (isFirstUserMessage && !session.isCustomTitle && (!session.title || session.title === 'New Chat')) {
+      const activeSkill = session.currentLearningContext?.activeSkill || session.selectedSkills[0]?.name || 'Tech'
+      session.title = generateConversationTitle(trimmedContent, activeSkill)
+    }
+
+    session.lastActivityAt = new Date()
+    await session.save()
+
+    await streamAssistantReply({ res, session, firebaseUid, userMessage, learningMode })
+  } catch (error) {
+    console.error('[LearningController] sendLearningMessageStream error:', error)
+    if (!res.headersSent) {
+      return res.status(500).json({
+        error: 'Failed to stream message to learning assistant.',
+        details: error.message,
+      })
+    }
+    writeSseEvent(res, 'error', { error: error.message || 'Streaming failed.' })
+    res.end()
+  }
+}
+
+/**
+ * POST /api/learning/sessions/:sessionId/messages/:messageId/regenerate/stream
+ * Deletes the target assistant response (and subsequent turns) and streams a regenerated reply.
+ */
+export async function regenerateLearningMessageStream(req, res) {
+  try {
+    const owned = await loadOwnedSession(req, res)
+    if (!owned) return
+    const { session, firebaseUid } = owned
+
+    const { messageId } = req.params
+    const { learningMode = null } = req.body || {}
+
+    if (!mongoose.isValidObjectId(messageId)) {
+      return res.status(404).json({ error: 'Assistant message not found.' })
+    }
+
+    const targetMsg = await LearningMessage.findOne({ _id: messageId, sessionId: session._id })
+    if (!targetMsg || targetMsg.role !== 'assistant') {
+      return res.status(404).json({ error: 'Assistant message not found in this conversation.' })
+    }
+
+    const precedingUserMsg = await LearningMessage.findOne({
+      sessionId: session._id,
+      role: 'user',
+      createdAt: { $lte: targetMsg.createdAt },
+    }).sort({ createdAt: -1 })
+
+    if (!precedingUserMsg) {
+      return res.status(400).json({ error: 'No preceding user prompt found to regenerate from.' })
+    }
+
+    // Remove the target assistant message and any messages created after it
+    await LearningMessage.deleteMany({
+      sessionId: session._id,
+      createdAt: { $gt: precedingUserMsg.createdAt },
+    })
+
+    session.lastActivityAt = new Date()
+    await session.save()
+
+    await streamAssistantReply({
+      res,
+      session,
+      firebaseUid,
+      userMessage: precedingUserMsg,
+      learningMode,
+    })
+  } catch (error) {
+    console.error('[LearningController] regenerateLearningMessageStream error:', error)
+    if (!res.headersSent) {
+      return res.status(500).json({
+        error: 'Failed to regenerate response.',
+        details: error.message,
+      })
+    }
+    writeSseEvent(res, 'error', { error: error.message || 'Regeneration failed.' })
+    res.end()
+  }
+}
+
+/**
+ * PUT /api/learning/sessions/:sessionId/messages/:messageId/stream
+ * Edits a user message, removes subsequent turns, and streams a fresh AI response.
+ */
+export async function editAndResubmitLearningMessageStream(req, res) {
+  try {
+    const owned = await loadOwnedSession(req, res)
+    if (!owned) return
+    const { session, firebaseUid } = owned
+
+    const { messageId } = req.params
+    const { content, learningMode = null } = req.body || {}
+
+    if (!mongoose.isValidObjectId(messageId)) {
+      return res.status(404).json({ error: 'User message not found.' })
+    }
+
+    if (!content || typeof content !== 'string' || !content.trim()) {
+      return res.status(400).json({ error: 'Edited message content cannot be blank.' })
+    }
+
+    const trimmedContent = content.trim()
+    if (trimmedContent.length > 2000) {
+      return res.status(400).json({ error: 'Message exceeds maximum limit of 2000 characters.' })
+    }
+
+    const userMessage = await LearningMessage.findOne({ _id: messageId, sessionId: session._id })
+    if (!userMessage || userMessage.role !== 'user') {
+      return res.status(404).json({ error: 'User message not found in this conversation.' })
+    }
+
+    userMessage.content = trimmedContent
+    await userMessage.save()
+
+    // Remove all messages created after this edited user message
+    await LearningMessage.deleteMany({
+      sessionId: session._id,
+      createdAt: { $gt: userMessage.createdAt },
+    })
+
+    session.lastActivityAt = new Date()
+    await session.save()
+
+    await streamAssistantReply({ res, session, firebaseUid, userMessage, learningMode })
+  } catch (error) {
+    console.error('[LearningController] editAndResubmitLearningMessageStream error:', error)
+    if (!res.headersSent) {
+      return res.status(500).json({
+        error: 'Failed to edit and resubmit message.',
+        details: error.message,
+      })
+    }
+    writeSseEvent(res, 'error', { error: error.message || 'Edit resubmit failed.' })
+    res.end()
+  }
+}
+
+/**
+ * PATCH /api/learning/sessions/:sessionId/messages/:messageId/feedback
+ * Stores student feedback ('up' | 'down' | null) on an assistant message without modifying schema.
+ */
+export async function submitLearningMessageFeedback(req, res) {
+  try {
+    const owned = await loadOwnedSession(req, res)
+    if (!owned) return
+    const { session } = owned
+
+    const { messageId } = req.params
+    const { feedback } = req.body || {}
+
+    if (!['up', 'down', null].includes(feedback)) {
+      return res.status(400).json({ error: "Feedback must be 'up', 'down', or null." })
+    }
+
+    if (!mongoose.isValidObjectId(messageId)) {
+      return res.status(404).json({ error: 'Message not found.' })
+    }
+
+    const message = await LearningMessage.findOne({ _id: messageId, sessionId: session._id })
+    if (!message || message.role !== 'assistant') {
+      return res.status(404).json({ error: 'Assistant message not found.' })
+    }
+
+    const nextStructured =
+      message.structuredData && typeof message.structuredData === 'object'
+        ? { ...message.structuredData }
+        : {}
+
+    if (feedback === null) {
+      delete nextStructured.feedback
+    } else {
+      nextStructured.feedback = feedback
+    }
+
+    message.structuredData = Object.keys(nextStructured).length > 0 ? nextStructured : null
+    message.markModified('structuredData')
+    await message.save()
+
+    return res.status(200).json({
+      success: true,
+      messageId: message._id,
+      feedback,
+    })
+  } catch (error) {
+    console.error('[LearningController] submitLearningMessageFeedback error:', error)
+    return res.status(500).json({
+      error: 'Failed to save message feedback.',
+      details: error.message,
+    })
+  }
+}
+
+/**
  * DELETE /api/learning/sessions/:sessionId/messages
  * Clears conversation history for a learning session.
  */
@@ -931,6 +1410,71 @@ export async function clearLearningMessages(req, res) {
     return res.status(500).json({
       error: 'Failed to clear conversation.',
       details: error.message,
+    })
+  }
+}
+
+/**
+ * POST /api/learning/sessions/:sessionId/initiate
+ * POST /api/learning/conversations/:sessionId/initiate
+ * Idempotently generates an opening AI Mentor welcome + Lesson 1 kickoff when a personalized
+ * session has zero messages, so the mentor initiates naturally instead of leaving an empty chat.
+ */
+export async function initiateLearningSession(req, res) {
+  try {
+    const owned = await loadOwnedSession(req, res)
+    if (!owned) return
+    const { session, firebaseUid } = owned
+
+    const existingCount = await LearningMessage.countDocuments({ sessionId: session._id })
+    if (existingCount > 0) {
+      const existing = await LearningMessage.find({ sessionId: session._id })
+        .sort({ createdAt: 1 })
+        .limit(10)
+        .lean()
+      return res.status(200).json({
+        success: true,
+        alreadyInitiated: true,
+        message: existing[0] ? formatClientMessage(existing[0]) : null,
+      })
+    }
+
+    const assessmentContext = await loadStudentPersonalizationContext(firebaseUid, session.roleId)
+    const aiResult = await learningAssistantService.generateInitialMentorGreeting({
+      session,
+      assessmentContext,
+    })
+
+    if (aiResult.updatedContext) {
+      session.currentLearningContext = {
+        ...session.currentLearningContext,
+        ...aiResult.updatedContext,
+      }
+    }
+    session.lastActivityAt = new Date()
+    await session.save()
+
+    const savedAssistantMsg = await LearningMessage.create({
+      sessionId: session._id,
+      firebaseUid,
+      role: 'assistant',
+      content: aiResult.reply,
+      type: aiResult.type || 'text',
+      structuredData: aiResult.structuredData || null,
+      suggestedActions: aiResult.suggestedActions || [],
+      providerMetadata: aiResult.providerMetadata || {},
+    })
+
+    return res.status(201).json({
+      success: true,
+      alreadyInitiated: false,
+      message: formatClientMessage(savedAssistantMsg),
+      updatedContext: session.currentLearningContext,
+    })
+  } catch (error) {
+    console.error('[LearningController] initiateLearningSession error:', error)
+    return res.status(503).json({
+      error: error.message || 'AI Learning Assistant could not initiate the personalized greeting right now.',
     })
   }
 }

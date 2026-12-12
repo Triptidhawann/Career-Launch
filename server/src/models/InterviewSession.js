@@ -19,7 +19,16 @@ const InterviewTurnSchema = new Schema(
     },
     questionType: {
       type: String,
-      enum: ['conceptual', 'practical_coding', 'debugging', 'scenario', 'edge_case'],
+      enum: [
+        'conceptual',
+        'practical_coding',
+        'debugging',
+        'scenario',
+        'edge_case',
+        'project_architecture',
+        'behavioral',
+        'hr_situational',
+      ],
       required: true,
     },
     // Distinguishes top-level roadmap/agenda questions from adaptive follow-ups
@@ -95,11 +104,13 @@ const InterviewTurnSchema = new Schema(
         default: null,
       },
       dimensions: {
-        technicalAccuracy: { type: Number, min: 1, max: 5, default: null }, // 25%
-        conceptualUnderstanding: { type: Number, min: 1, max: 5, default: null }, // 25%
-        practicalApplication: { type: Number, min: 1, max: 5, default: null }, // 20%
-        problemSolving: { type: Number, min: 1, max: 5, default: null }, // 15%
-        communication: { type: Number, min: 1, max: 5, default: null }, // 15%
+        technicalAccuracy: { type: Number, min: 1, max: 5, default: null },
+        conceptualUnderstanding: { type: Number, min: 1, max: 5, default: null },
+        practicalApplication: { type: Number, min: 1, max: 5, default: null },
+        problemSolving: { type: Number, min: 1, max: 5, default: null },
+        communication: { type: Number, min: 1, max: 5, default: null },
+        projectUnderstanding: { type: Number, min: 1, max: 5, default: null },
+        behavioralQuality: { type: Number, min: 1, max: 5, default: null },
       },
       positiveEvidence: {
         type: [String],
@@ -152,6 +163,45 @@ const InterviewSessionSchema = new Schema(
       enum: ['contextual', 'standalone_studio'],
       required: true,
       index: true,
+    },
+    interviewCategory: {
+      type: String,
+      enum: ['skill_technical', 'project_defence', 'hr', 'mixed', 'topic_specific'],
+      default: 'mixed',
+      index: true,
+    },
+    specificTopic: {
+      type: String,
+      default: null,
+    },
+    interviewObjective: {
+      type: String,
+      default: null,
+    },
+    selectedProject: {
+      projectId: { type: String, default: null },
+      title: { type: String, default: null },
+      description: { type: String, default: '' },
+      technologies: { type: [String], default: [] },
+      roleContribution: { type: String, default: '' },
+      challenges: { type: String, default: '' },
+    },
+    quickContextAnswers: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    knowledgeProfileSnapshot: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    retryOfSessionId: {
+      type: Schema.Types.ObjectId,
+      ref: 'InterviewSession',
+      default: null,
+    },
+    isSimulated: {
+      type: Boolean,
+      default: false,
     },
     // For contextual interviews: references the source LearningSession
     sourceConversationId: {
@@ -296,6 +346,19 @@ const InterviewSessionSchema = new Schema(
         practicalApplication: { type: Number, default: null },
         problemSolving: { type: Number, default: null },
         communication: { type: Number, default: null },
+        projectUnderstanding: { type: Number, default: null },
+        behavioralQuality: { type: Number, default: null },
+      },
+      practiceDisclaimer: {
+        type: String,
+        default: 'These scores reflect practice evidence from this session for self-improvement and are not official recruiter assessments.',
+      },
+      recommendedPracticeAction: {
+        skillId: { type: String, default: null },
+        skillName: { type: String, default: null },
+        topicTitle: { type: String, default: null },
+        mode: { type: String, default: 'quick_practice' },
+        difficulty: { type: String, default: 'intermediate' },
       },
       mainQuestionsAnswered: { type: Number, default: 0 },
       followUpsAnswered: { type: Number, default: 0 },

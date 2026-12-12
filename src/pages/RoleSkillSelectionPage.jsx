@@ -1,15 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
-  Compass,
-  Edit3,
+  Check,
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
@@ -17,32 +14,75 @@ import {
   fetchRoleSkills,
   fetchStudentSkillSelection,
   saveStudentSkillSelection,
-  createLearningConversation,
 } from '@/lib/api'
-import { FRONTEND_DEVELOPER_ROLE } from '@/data/roleSkillTaxonomy'
-import '@/styles/skill-selection.css'
+import { ALL_ROLES_TAXONOMY, FRONTEND_DEVELOPER_ROLE } from '@/data/roleSkillTaxonomy'
+import { SkillTechLogo } from '@/components/futuristic/SkillTechLogo'
+import { BrandNavbar } from '@/components/ui/BrandNavbar'
+import '@/styles/futuristic-prep.css'
+
+const SKILL_DOMAIN_DESCRIPTIONS = {
+  html: 'Semantic Markup & Accessibility',
+  css: 'Layout & Modern Styling',
+  javascript: 'Core Runtime & Async',
+  typescript: 'Type Systems & Safety',
+  react: 'UI Architecture & Hooks',
+  nextjs: 'App Router & SSR',
+  'state-management': 'Client Stores & Flows',
+  'api-integration': 'REST, GraphQL & Fetching',
+  'browser-fundamentals': 'DOM, Events & Storage',
+  'web-performance': 'Core Web Vitals',
+  testing: 'Unit & Integration Specs',
+  'git-github': 'Branching & Collaboration',
+  nodejs: 'Server Runtime',
+  express: 'HTTP Middleware & APIs',
+  python: 'Backend & Scripting',
+  'rest-apis': 'API Design & Contracts',
+  'sql-databases': 'Relational Queries',
+  'nosql-databases': 'Document Modeling',
+  'caching-redis': 'In-Memory Caching',
+  'database-indexing': 'Query Optimization',
+  'auth-security': 'JWT & Access Control',
+  'system-design': 'Scalable Architecture',
+  microservices: 'Queues & Services',
+  docker: 'Container Packaging',
+  kubernetes: 'Cluster Orchestration',
+  'cicd-pipelines': 'Automated Delivery',
+  'cloud-platforms': 'Cloud Infrastructure',
+  'iac-terraform': 'Infrastructure as Code',
+  'monitoring-logging': 'Metrics & Observability',
+  'networking-security': 'DNS, TLS & Edge',
+  gitops: 'Deployment Workflows',
+  'react-native': 'Cross-Platform UI',
+  flutter: 'Dart UI Framework',
+  'ios-swift': 'Apple Native UI',
+  'android-kotlin': 'Android Native UI',
+  'mobile-state': 'App State Patterns',
+  'offline-storage': 'Local Persistence',
+  'mobile-networking': 'Offline Sync & APIs',
+  'push-notifications': 'Background Services',
+  'mobile-performance': 'Memory & 60fps UI',
+  'app-deployment': 'App Store Release',
+}
 
 export function RoleSkillSelectionPage() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
   const navigate = useNavigate()
-  const roleId = 'frontend-developer'
+  const { roleId = 'frontend-developer' } = useParams()
 
-  // Data state
-  const [roleData, setRoleData] = useState(FRONTEND_DEVELOPER_ROLE)
+  const resolvedApiRoleId = roleId === 'fullstack-developer' ? 'full-stack-developer' : roleId
+
+  // Preserved backend + taxonomy data sources
+  const [roleData, setRoleData] = useState(ALL_ROLES_TAXONOMY[roleId] || FRONTEND_DEVELOPER_ROLE)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [saveSuccess, setSaveSuccess] = useState(false)
   const [errorMessage, setErrorMessage] = useState(null)
 
   // Selection state
-  const [selectedSkillIds, setSelectedSkillIds] = useState(new Set())
+  const [selectedSkillIds, setSelectedSkillIds] = useState(() => new Set())
   const [customSkills, setCustomSkills] = useState([])
   const [customSkillInput, setCustomSkillInput] = useState('')
-
-  // UI state
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Initial load
   useEffect(() => {
     let isMounted = true
 
@@ -51,9 +91,8 @@ export function RoleSkillSelectionPage() {
         setLoading(true)
         setErrorMessage(null)
 
-        // 1. Fetch official role skills
         try {
-          const fetchedData = await fetchRoleSkills(roleId)
+          const fetchedData = await fetchRoleSkills(resolvedApiRoleId)
           if (isMounted && fetchedData?.skills) {
             setRoleData(fetchedData)
           }
@@ -61,15 +100,15 @@ export function RoleSkillSelectionPage() {
           console.warn('Falling back to local skills list:', err)
         }
 
-        // 2. Fetch student's existing saved selection
         try {
-          const selectionData = await fetchStudentSkillSelection(roleId)
-          if (isMounted && selectionData?.exists) {
+          const selectionData = await fetchStudentSkillSelection(resolvedApiRoleId)
+          const sel = selectionData?.selection || (selectionData?.exists ? selectionData : null)
+          if (isMounted && sel) {
             const savedIds = new Set(
-              selectionData.selectedSkills.map((s) => s.skillId || s.id || s.name.toLowerCase()),
+              (sel.selectedSkills || []).map((s) => s.skillId || s.id || s.name.toLowerCase()),
             )
             setSelectedSkillIds(savedIds)
-            setCustomSkills(selectionData.customSkills.map((c) => c.name))
+            setCustomSkills((sel.customSkills || []).map((c) => c.name))
           }
         } catch (err) {
           console.warn('Could not retrieve existing selection:', err)
@@ -87,9 +126,8 @@ export function RoleSkillSelectionPage() {
     return () => {
       isMounted = false
     }
-  }, [roleId])
+  }, [resolvedApiRoleId])
 
-  // Lookup map for quick name resolution
   const skillLookup = useMemo(() => {
     const map = new Map()
     if (!roleData?.skills) return map
@@ -99,31 +137,22 @@ export function RoleSkillSelectionPage() {
     return map
   }, [roleData])
 
-  // Filter skills by search query
   const filteredSkills = useMemo(() => {
     if (!roleData?.skills) return []
     const q = searchQuery.trim().toLowerCase()
     if (!q) return roleData.skills
-
-    return roleData.skills.filter((skill) =>
-      skill.name.toLowerCase().includes(q),
-    )
+    return roleData.skills.filter((skill) => skill.name.toLowerCase().includes(q))
   }, [roleData, searchQuery])
 
-  // Toggle skill selection
   const handleToggleSkill = (skillId) => {
     setSelectedSkillIds((prev) => {
       const next = new Set(prev)
-      if (next.has(skillId)) {
-        next.delete(skillId)
-      } else {
-        next.add(skillId)
-      }
+      if (next.has(skillId)) next.delete(skillId)
+      else next.add(skillId)
       return next
     })
   }
 
-  // Select all visible skills
   const handleSelectAllVisible = () => {
     setSelectedSkillIds((prev) => {
       const next = new Set(prev)
@@ -132,27 +161,20 @@ export function RoleSkillSelectionPage() {
     })
   }
 
-  // Clear all selections
   const handleClearAll = () => {
     setSelectedSkillIds(new Set())
     setCustomSkills([])
   }
 
-  // Add custom skill
   const handleAddCustomSkill = (e) => {
     e?.preventDefault()
     const trimmed = customSkillInput.trim()
     if (!trimmed) return
 
-    if (trimmed.length > 100) {
-      alert('Skill name must be under 100 characters.')
-      return
-    }
-
     const lower = trimmed.toLowerCase()
     const alreadyExists =
       customSkills.some((c) => c.toLowerCase() === lower) ||
-      roleData.skills.some((s) => s.name.toLowerCase() === lower)
+      (roleData?.skills || []).some((s) => s.name.toLowerCase() === lower)
 
     if (alreadyExists) {
       setCustomSkillInput('')
@@ -163,34 +185,24 @@ export function RoleSkillSelectionPage() {
     setCustomSkillInput('')
   }
 
-  // Remove custom skill
   const handleRemoveCustomSkill = (skillName) => {
     setCustomSkills((prev) => prev.filter((s) => s !== skillName))
   }
 
-  // Save selection
   const handleSaveSelection = async () => {
     const totalCount = selectedSkillIds.size + customSkills.length
-    if (totalCount === 0) return
+    if (totalCount === 0 || saving) return
 
     try {
       setSaving(true)
       setErrorMessage(null)
 
-      const payload = {
+      await saveStudentSkillSelection(resolvedApiRoleId, {
         selectedSkillIds: Array.from(selectedSkillIds),
         customSkills: customSkills.map((name) => ({ name })),
-      }
+      })
 
-      await saveStudentSkillSelection(roleId, payload)
-      // Phase 3.3: Fresh Entry creates an independent conversation with snapshot of selected skills
-      const convRes = await createLearningConversation(roleId, payload)
-      if (convRes?.conversation?.sessionId) {
-        navigate(`/interview-preparation/${roleId}/assistant/${convRes.conversation.sessionId}`)
-      } else {
-        setSaveSuccess(true)
-        window.scrollTo({ top: 0, behavior: 'smooth' })
-      }
+      navigate(`/interview-preparation/${resolvedApiRoleId}/assessment`)
     } catch (err) {
       console.error('Failed to save selection:', err)
       setErrorMessage(err.message || 'Failed to save skill selection. Please try again.')
@@ -209,354 +221,278 @@ export function RoleSkillSelectionPage() {
         .slice(0, 2)
     : user?.email?.[0]?.toUpperCase() || 'ST'
 
-  // Saved Confirmation View
-  if (saveSuccess) {
-    return (
-      <div className="skill-sel-page">
-        <header className="skill-sel-topbar">
-          <div className="skill-sel-topbar__brand">
-            <Compass size={22} color="var(--color-terracotta)" />
-            <span>CareerLaunch</span>
-            <span className="skill-sel-topbar__role-pill">
-              <Sparkles size={12} />
-              <span>{roleData.roleTitle}</span>
-            </span>
-          </div>
+  const displayName = user?.displayName || user?.email?.split('@')[0] || 'Student'
 
-          <div className="skill-sel-topbar__user">
-            <Link to="/interview-preparation" className="skill-sel-topbar__back-link">
-              <ArrowLeft size={14} />
-              <span>Target Roles</span>
-            </Link>
-            <div className="skill-sel-topbar__avatar">{userInitials}</div>
-          </div>
-        </header>
-
-        <main className="skill-sel-main">
-          <div className="skill-sel-saved-card">
-            <div className="skill-sel-saved-card__banner">
-              <div className="skill-sel-saved-card__icon">
-                <CheckCircle2 size={24} />
-              </div>
-              <div>
-                <h2 className="skill-sel-saved-card__banner-title">
-                  Skills Selected Successfully!
-                </h2>
-                <p className="skill-sel-saved-card__banner-desc">
-                  You selected {totalSelected} skill{totalSelected > 1 ? 's' : ''} for{' '}
-                  <strong>{roleData.roleTitle}</strong>.
-                </p>
-              </div>
-            </div>
-
-            <div className="skill-sel-saved-group">
-              <div className="skill-sel-saved-group__chips">
-                {Array.from(selectedSkillIds).map((id) => {
-                  const name = skillLookup.get(id) || id
-                  return (
-                    <span key={id} className="skill-sel-saved-chip">
-                      <CheckCircle2 size={14} color="var(--color-sage)" />
-                      <span>{name}</span>
-                    </span>
-                  )
-                })}
-
-                {customSkills.map((c) => (
-                  <span key={c} className="skill-sel-saved-chip">
-                    <Sparkles size={14} color="var(--color-terracotta)" />
-                    <span>{c}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="skill-sel-next-box">
-              <h4 className="skill-sel-next-box__title">
-                Next Stage: One Dedicated AI Chatbot (Phase 3)
-              </h4>
-              <p className="skill-sel-next-box__desc">
-                Your AI tutor will conduct one continuous conversation tailored around these{' '}
-                {totalSelected} selected skills. You can ask questions, inspect code examples,
-                review prerequisites, and switch between skills seamlessly.
-              </p>
-            </div>
-
-            <div className="skill-sel-saved-actions">
-              <button
-                type="button"
-                className="skill-sel-btn-primary"
-                onClick={() => setSaveSuccess(false)}
-              >
-                <Edit3 size={16} />
-                <span>Update Skill Selection</span>
-              </button>
-
-              <button
-                type="button"
-                className="skill-sel-btn-secondary"
-                onClick={() => navigate('/interview-preparation')}
-              >
-                <ArrowLeft size={16} />
-                <span>Return to Role Selection</span>
-              </button>
-            </div>
-          </div>
-        </main>
-      </div>
-    )
+  const handleSignOut = async () => {
+    try {
+      await signOut()
+      navigate('/login')
+    } catch {
+      navigate('/login')
+    }
   }
 
+  const allVisibleSelected =
+    filteredSkills.length > 0 && filteredSkills.every((s) => selectedSkillIds.has(s.id))
+
   return (
-    <div className="skill-sel-page">
-      {/* Top Bar */}
-      <header className="skill-sel-topbar">
-        <div className="skill-sel-topbar__brand">
-          <Compass size={22} color="var(--color-terracotta)" />
-          <span>CareerLaunch</span>
-          <span className="skill-sel-topbar__role-pill">
-            <Sparkles size={12} />
-            <span>{roleData.roleTitle}</span>
-          </span>
-        </div>
-
-        <div className="skill-sel-topbar__user">
-          <Link to="/interview-preparation" className="skill-sel-topbar__back-link">
-            <ArrowLeft size={14} />
-            <span>Change Role</span>
+    <div className="cl-ui-shell">
+      <BrandNavbar
+        activeKey="learn"
+        displayName={displayName}
+        subtitle={roleData.roleTitle}
+        userInitials={userInitials}
+        userEmail={user?.email || ''}
+        rightSlot={
+          <Link to="/interview-preparation" className="cl-ui-btn cl-ui-btn--secondary cl-ui-btn--sm">
+            <ArrowLeft size={13} />
+            <span>Roles</span>
           </Link>
-          <div className="skill-sel-topbar__avatar">{userInitials}</div>
-        </div>
-      </header>
+        }
+        onSignOut={handleSignOut}
+      />
 
-      {/* Main Content */}
-      <main className="skill-sel-main">
-        {/* Hero Section */}
-        <div className="skill-sel-hero">
-          <div className="skill-sel-hero__badge">
-            <Sparkles size={12} />
-            <span>Pilot Preparation Track</span>
-          </div>
-          <h1 className="skill-sel-hero__title">What skills do you want to learn?</h1>
-          <p className="skill-sel-hero__desc">
-            Select the technologies you want to prepare for {roleData.roleTitle}. You can select one
-            or multiple skills.
+      <main className="cl-ui-container">
+        <header style={{ marginBottom: '1.35rem' }}>
+          <h1 className="sa-heading" style={{ fontSize: 'clamp(1.6rem, 3vw, 2.15rem)', marginBottom: '0.3rem' }}>
+            Select technologies for {roleData.roleTitle}
+          </h1>
+          <p className="sa-subheading" style={{ maxWidth: 640 }}>
+            Choose the skills you want to focus on for your personalized roadmap and AI Mentor.
           </p>
-        </div>
+        </header>
 
-        {/* Error Alert */}
         {errorMessage && (
-          <div
-            style={{
-              marginBottom: '1.5rem',
-              padding: '1rem',
-              backgroundColor: '#FDF2F0',
-              border: '1px solid #F5C6CB',
-              borderRadius: '8px',
-              color: '#721C24',
-            }}
-          >
+          <div className="cl-prep-error" role="alert">
             <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Toolbar: Search & Actions */}
-        <div className="skill-sel-toolbar">
-          <div className="skill-sel-search">
-            <Search size={16} className="skill-sel-search__icon" />
+        {/* Toolbar: Search & Quick Actions */}
+        <div className="cl-skill-controls">
+          <div className="cl-skill-search">
+            <Search size={16} className="cl-skill-search__icon" />
             <input
               type="text"
-              className="skill-sel-search__input"
-              placeholder="Filter skills (e.g. React, CSS, JavaScript)..."
+              className="cl-skill-search__input"
+              placeholder="Filter technologies (e.g. React, TypeScript, CSS)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Filter technologies"
             />
+          </div>
+
+          <div className="cl-skill-controls__actions">
             {searchQuery && (
               <button
                 type="button"
-                className="skill-sel-search__clear"
+                className="cl-prep-btn-secondary"
                 onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
               >
                 <X size={14} />
+                <span>Reset Search</span>
               </button>
             )}
-          </div>
-
-          <div className="skill-sel-actions">
             <button
               type="button"
-              className="skill-sel-actions__btn"
+              className="cl-prep-btn-secondary"
               onClick={handleSelectAllVisible}
+              disabled={filteredSkills.length === 0 || allVisibleSelected}
             >
-              Select All
+              <Check size={14} />
+              <span>Select All</span>
             </button>
-
             {totalSelected > 0 && (
-              <button
-                type="button"
-                className="skill-sel-actions__btn"
-                onClick={handleClearAll}
-              >
-                <RotateCcw size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
-                Clear All
+              <button type="button" className="cl-prep-btn-secondary" onClick={handleClearAll}>
+                <RotateCcw size={14} />
+                <span>Clear All</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Loading Spinner */}
-        {loading ? (
-          <div className="skill-sel-loading">
-            <div className="skill-sel-spinner" />
-            <p>Loading skills...</p>
-          </div>
-        ) : (
-          <>
-            {/* Direct Skill Grid (Skill Name + Select Box Only) */}
-            <div className="skill-grid">
-              {filteredSkills.map((skill) => {
-                const isChecked = selectedSkillIds.has(skill.id)
+        {/* Preserved Two-Column Layout: 3-Col Tech Grid + Sticky Right Selected Stack Panel */}
+        <div className="cl-skill-layout">
+          <div>
+            {loading ? (
+              <div className="cl-loading-grid" aria-label="Loading skills">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div key={idx} className="cl-skeleton-tile" />
+                ))}
+              </div>
+            ) : filteredSkills.length === 0 ? (
+              <div className="cl-prep-empty">
+                <p style={{ margin: '0 0 0.85rem' }}>
+                  No technologies match &ldquo;{searchQuery}&rdquo;. Add it below as a custom
+                  technology or reset your search filter.
+                </p>
+                <button
+                  type="button"
+                  className="cl-prep-btn-secondary"
+                  onClick={() => setSearchQuery('')}
+                >
+                  Show All Technologies
+                </button>
+              </div>
+            ) : (
+              <div className="cl-skill-grid" role="group" aria-label="Technology modules">
+                {filteredSkills.map((skill) => {
+                  const isSelected = selectedSkillIds.has(skill.id)
+                  const shortDesc = SKILL_DOMAIN_DESCRIPTIONS[skill.id] || 'Core Competency'
 
-                return (
-                  <div
-                    key={skill.id}
-                    className={`skill-card ${isChecked ? 'skill-card--selected' : ''}`}
-                    onClick={() => handleToggleSkill(skill.id)}
-                  >
-                    <input
-                      type="checkbox"
-                      className="skill-card__checkbox"
-                      checked={isChecked}
-                      onChange={() => {}} // handled by parent onClick
-                      aria-label={skill.name}
-                    />
-                    <span className="skill-card__name">{skill.name}</span>
-                  </div>
-                )
-              })}
-            </div>
+                  return (
+                    <button
+                      key={skill.id}
+                      type="button"
+                      className={`cl-skill-tile ${isSelected ? 'cl-skill-tile--selected' : ''}`}
+                      onClick={() => handleToggleSkill(skill.id)}
+                      aria-pressed={isSelected}
+                    >
+                      <div className="cl-skill-tile__top">
+                        <SkillTechLogo skillId={skill.id} skillName={skill.name} />
+                        <span className="cl-skill-tile__check" aria-hidden="true">
+                          <Check size={13} strokeWidth={3} />
+                        </span>
+                      </div>
 
-            {/* Custom Skills Section ("Other") */}
-            <section className="skill-custom-section">
-              <h2 className="skill-custom-section__title">
-                Other — Add Your Own Technical Skills
-              </h2>
-              <p className="skill-custom-section__desc">
-                Want to prepare specific libraries or tools (e.g. Tailwind CSS, Three.js, Docker,
-                GraphQL)? Add them here.
+                      <div>
+                        <div className="cl-skill-tile__name">{skill.name}</div>
+                        <div className="cl-skill-tile__desc">{shortDesc}</div>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Clean Custom Technologies Section */}
+            <section className="cl-custom-box" aria-label="Custom technologies">
+              <h2 className="cl-custom-box__title">Add Custom Technologies</h2>
+              <p className="cl-custom-box__desc">
+                Include specific frameworks or tools (e.g. Tailwind CSS, GraphQL, Zustand) to
+                include in your personalized preparation track.
               </p>
 
-              <form onSubmit={handleAddCustomSkill} className="skill-custom-input-row">
+              <form onSubmit={handleAddCustomSkill} className="cl-custom-form">
                 <input
                   type="text"
-                  className="skill-custom-input"
-                  placeholder="Enter skill or technology name..."
+                  className="cl-custom-input"
+                  placeholder="Enter technology or framework name..."
                   value={customSkillInput}
                   onChange={(e) => setCustomSkillInput(e.target.value)}
+                  aria-label="Custom technology name"
                 />
                 <button
                   type="submit"
-                  className="skill-custom-add-btn"
+                  className="cl-prep-btn-primary"
                   disabled={!customSkillInput.trim()}
                 >
-                  <Plus size={16} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
-                  Add Skill
+                  <Plus size={15} />
+                  <span>Add Skill</span>
                 </button>
               </form>
 
               {customSkills.length > 0 && (
-                <div className="skill-custom-chips">
+                <div className="cl-custom-chips">
                   {customSkills.map((c) => (
-                    <span key={c} className="skill-custom-chip">
+                    <span key={c} className="cl-selected-chip">
                       <span>{c}</span>
                       <button
                         type="button"
-                        className="skill-custom-chip__remove"
+                        className="cl-selected-chip__remove"
                         onClick={() => handleRemoveCustomSkill(c)}
                         aria-label={`Remove ${c}`}
                       >
-                        <X size={12} />
+                        <X size={11} />
                       </button>
                     </span>
                   ))}
                 </div>
               )}
             </section>
-          </>
-        )}
-      </main>
+          </div>
 
-      {/* Sticky Bottom Summary Tray */}
-      {totalSelected > 0 && (
-        <aside className="skill-sel-tray" aria-label="Selected skills summary">
-          <div className="skill-sel-tray__inner">
-            <div className="skill-sel-tray__summary">
-              <span className="skill-sel-tray__count-badge">
-                {totalSelected} Skill{totalSelected > 1 ? 's' : ''} Selected
-              </span>
+          {/* Selected Stack Panel (Clean White Card) */}
+          <aside className="cl-selected-panel" aria-label="Selected Technology Stack">
+            <div className="cl-selected-panel__head">
+              <h2 className="cl-selected-panel__title">Selected Stack</h2>
+              <span className="cl-count-badge">{totalSelected} selected</span>
+            </div>
 
-              <div className="skill-sel-tray__chips-scroll">
-                {Array.from(selectedSkillIds).map((id) => {
-                  const name = skillLookup.get(id) || id
-                  return (
-                    <span key={id} className="skill-sel-tray__chip">
-                      <span>{name}</span>
+            <p className="cl-selected-panel__sub">
+              {totalSelected === 0
+                ? 'Choose one or more technologies from the grid to assemble your track.'
+                : `Configured for ${roleData.roleTitle}. Continue to personalize your roadmap.`}
+            </p>
+
+            <div className="cl-selected-chips">
+              {totalSelected === 0 ? (
+                <div className="cl-selected-empty">No technologies selected yet</div>
+              ) : (
+                <>
+                  {Array.from(selectedSkillIds).map((id) => {
+                    const name = skillLookup.get(id) || id
+                    return (
+                      <span key={id} className="cl-selected-chip">
+                        <span>{name}</span>
+                        <button
+                          type="button"
+                          className="cl-selected-chip__remove"
+                          onClick={() => handleToggleSkill(id)}
+                          aria-label={`Remove ${name}`}
+                        >
+                          <X size={11} />
+                        </button>
+                      </span>
+                    )
+                  })}
+                  {customSkills.map((c) => (
+                    <span key={c} className="cl-selected-chip">
+                      <span>{c}</span>
                       <button
                         type="button"
-                        className="skill-sel-tray__chip-remove"
-                        onClick={() => handleToggleSkill(id)}
-                        aria-label={`Remove ${name}`}
+                        className="cl-selected-chip__remove"
+                        onClick={() => handleRemoveCustomSkill(c)}
+                        aria-label={`Remove ${c}`}
                       >
-                        <X size={12} />
+                        <X size={11} />
                       </button>
                     </span>
-                  )
-                })}
-
-                {customSkills.map((c) => (
-                  <span key={c} className="skill-sel-tray__chip">
-                    <span>{c}</span>
-                    <button
-                      type="button"
-                      className="skill-sel-tray__chip-remove"
-                      onClick={() => handleRemoveCustomSkill(c)}
-                      aria-label={`Remove ${c}`}
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                ))}
-              </div>
+                  ))}
+                </>
+              )}
             </div>
 
-            <div className="skill-sel-tray__actions">
+            <div className="cl-selected-panel__actions">
               <button
                 type="button"
-                className="skill-sel-tray__clear-btn"
-                onClick={handleClearAll}
-              >
-                Clear all
-              </button>
-
-              <button
-                type="button"
-                className="skill-sel-tray__save-btn"
+                className="cl-prep-btn-primary cl-continue-btn"
                 onClick={handleSaveSelection}
-                disabled={saving}
+                disabled={totalSelected === 0 || saving}
               >
-                {saving ? (
-                  <span>Saving...</span>
-                ) : (
-                  <>
-                    <span>Start Learning Assistant</span>
-                    <ArrowRight size={16} />
-                  </>
-                )}
+                <span>
+                  {saving ? 'Saving Stack...' : `Continue (${totalSelected} Selected)`}
+                </span>
+                <ArrowRight size={16} />
               </button>
+
+              {totalSelected > 0 && (
+                <button
+                  type="button"
+                  className="cl-prep-btn-secondary"
+                  onClick={handleClearAll}
+                  style={{ width: '100%' }}
+                >
+                  <RotateCcw size={14} />
+                  <span>Clear Stack</span>
+                </button>
+              )}
             </div>
-          </div>
-        </aside>
-      )}
+          </aside>
+        </div>
+      </main>
     </div>
   )
 }
+
+export default RoleSkillSelectionPage

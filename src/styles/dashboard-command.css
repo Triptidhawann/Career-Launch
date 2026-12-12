@@ -1,0 +1,270 @@
+/* ==========================================================================
+   CareerLaunch — Student Dashboard (Personal Learning Command Center)
+   Uses Unified Design System Tokens (#F5F1E7, #20382D, #FFFFFF, #C77D5D, #E7ECE6)
+   ========================================================================== */
+
+.cl-dash-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  padding-bottom: 1.75rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--cl-border);
+}
+
+.cl-dash-hero__title {
+  margin: 0.5rem 0 0.4rem;
+  font-size: clamp(1.85rem, 3.2vw, 2.55rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--cl-forest);
+  line-height: 1.15;
+}
+
+.cl-dash-hero__title em {
+  font-family: var(--cl-font-serif);
+  font-style: italic;
+  font-weight: 500;
+  color: var(--cl-terracotta);
+}
+
+.cl-dash-hero__sub {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--cl-body);
+  max-width: 560px;
+}
+
+.cl-dash-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+/* Genuine Telemetry Strip */
+.cl-dash-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.cl-dash-stat {
+  background-color: var(--cl-white);
+  border: 1px solid var(--cl-border);
+  border-radius: var(--cl-radius-lg);
+  padding: 1.15rem 1.25rem;
+  box-shadow: var(--cl-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.cl-dash-stat__label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--cl-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cl-dash-stat__val {
+  font-size: 1.7rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--cl-forest);
+}
+
+.cl-dash-stat__note {
+  font-size: 0.76rem;
+  color: var(--cl-muted);
+}
+
+/* Main 2-Column Command Grid */
+.cl-dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.cl-dash-section {
+  margin-bottom: 1.75rem;
+}
+
+.cl-dash-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.cl-dash-section__title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--cl-forest);
+}
+
+.cl-dash-section__link {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--cl-terracotta);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.cl-dash-section__link:hover {
+  text-decoration: underline;
+}
+
+/* Journey Cards */
+.cl-dash-journeys {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.cl-journey-card {
+  background-color: var(--cl-white);
+  border: 1px solid var(--cl-border);
+  border-radius: var(--cl-radius-lg);
+  padding: 1.3rem;
+  box-shadow: var(--cl-shadow-sm);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cl-journey-card:hover {
+  border-color: var(--cl-sage-border);
+  box-shadow: var(--cl-shadow-md);
+}
+
+.cl-journey-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.cl-journey-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.45rem;
+}
+
+.cl-journey-card__title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--cl-forest);
+}
+
+.cl-journey-card__meta {
+  font-size: 0.82rem;
+  color: var(--cl-muted);
+  margin-top: 0.2rem;
+}
+
+.cl-journey-card__progress-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin: 0.75rem 0 0.95rem;
+}
+
+.cl-journey-card__pct {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--cl-forest);
+  white-space: nowrap;
+}
+
+.cl-journey-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+/* Recent Activity List Cards */
+.cl-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cl-activity-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: var(--cl-radius-md);
+  background-color: var(--cl-white);
+  border: 1px solid var(--cl-border);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.cl-activity-item:hover {
+  border-color: var(--cl-forest);
+  background-color: #faf9f5;
+}
+
+.cl-activity-item__title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--cl-forest);
+  margin-bottom: 0.12rem;
+}
+
+.cl-activity-item__sub {
+  font-size: 0.78rem;
+  color: var(--cl-muted);
+}
+
+/* Tech Stack Tags */
+.cl-stack-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.cl-stack-tag {
+  padding: 0.34rem 0.72rem;
+  border-radius: 9999px;
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--cl-forest);
+  background-color: var(--cl-sage);
+  border: 1px solid var(--cl-sage-border);
+}
+
+@media (max-width: 1020px) {
+  .cl-dash-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cl-dash-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .cl-dash-stats {
+    grid-template-columns: 1fr;
+  }
+}

@@ -11,6 +11,10 @@ import lessonRoutes from './routes/lessonRoutes.js'
 import prepRoutes from './routes/prepRoutes.js'
 import learningRoutes from './routes/learningRoutes.js'
 import interviewRoutes from './routes/interviewRoutes.js'
+import assessmentRoutes from './routes/assessmentRoutes.js'
+import journeyRoutes from './routes/journeyRoutes.js'
+import practiceRoutes from './routes/practiceRoutes.js'
+import historyRoutes from './routes/historyRoutes.js'
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -73,6 +77,10 @@ app.use('/api/lessons', lessonRoutes)
 app.use('/api/prep', prepRoutes)
 app.use('/api/learning', learningRoutes)
 app.use('/api/interview', interviewRoutes)
+app.use('/api/assessment', assessmentRoutes)
+app.use('/api/journeys', journeyRoutes)
+app.use('/api/practice', practiceRoutes)
+app.use('/api/history', historyRoutes)
 
 // Fallback for unmatched API routes
 app.use('/api/*', (_req, res) => {

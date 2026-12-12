@@ -14,8 +14,13 @@ import { PreparationSetupPage } from '@/pages/PreparationSetupPage'
 import { DiagnosticPage } from '@/pages/DiagnosticPage'
 import { PreparationPlanPage } from '@/pages/PreparationPlanPage'
 import { LearningAssistantPage } from '@/pages/LearningAssistantPage'
+import { SkillAssessmentPage } from '@/pages/SkillAssessmentPage'
 import { ContextualInterviewPage } from '@/pages/ContextualInterviewPage'
 import { StandaloneInterviewStudioPage } from '@/pages/StandaloneInterviewStudioPage'
+import { PracticeQuizPage } from '@/pages/PracticeQuizPage'
+import { PlatformOverviewPage } from '@/pages/PlatformOverviewPage'
+import { ActivityHistoryPage } from '@/pages/ActivityHistoryPage'
+import { ProfilePage } from '@/pages/ProfilePage'
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage'
 
 function ScrollToTop() {
@@ -34,8 +39,9 @@ export default function App() {
       <BrowserRouter>
         <ScrollToTop />
         <Routes>
-          {/* Public Landing Page */}
+          {/* Public Landing & Platform Overview */}
           <Route path="/" element={<LandingPage />} />
+          <Route path="/overview" element={<PlatformOverviewPage />} />
 
           {/* Authentication & Verification Routes */}
           <Route path="/signup" element={<SignupPage />} />
@@ -76,6 +82,39 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/interview-preparation/:roleId/skills"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <RoleSkillSelectionPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Phase 1.5: Intelligent Skill Assessment & Personalized Learning Onboarding */}
+          <Route
+            path="/interview-preparation/:roleId/assessment"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <SkillAssessmentPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/interview-preparation/:roleId/assessment/:skillId"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <SkillAssessmentPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/interview-preparation/:roleId/roadmap/:roadmapId"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <SkillAssessmentPage />
+              </ProtectedRoute>
+            }
+          />
           {/* Phase 3: Dedicated AI Learning Assistant Routes */}
           <Route
             path="/interview-preparation/:roleId/assistant"
@@ -90,6 +129,38 @@ export default function App() {
             element={
               <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
                 <LearningAssistantPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/practice"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <PracticeQuizPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/practice/:roleId"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <PracticeQuizPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/history"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <ActivityHistoryPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute requireVerifiedEmail={true} requireOnboarding={false}>
+                <ProfilePage />
               </ProtectedRoute>
             }
           />

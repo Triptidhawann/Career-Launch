@@ -81,37 +81,19 @@ export function OnboardingPage() {
   })
 
   // Step 2: Skills
-  const [skills, setSkills] = useState([
-    { name: 'Data Structures & Algorithms', level: 'Intermediate' },
-    { name: 'Java', level: 'Intermediate' },
-    { name: 'React', level: 'Intermediate' },
-  ])
+  const [skills, setSkills] = useState([])
   const [customSkillInput, setCustomSkillInput] = useState('')
 
   // Step 3: Projects & Certifications
-  const [projects, setProjects] = useState([
-    {
-      title: 'Placement Preparation Platform',
-      description: 'A full-stack web application for interview mock practice and tracking.',
-      technologies: ['React', 'Node.js', 'MongoDB'],
-      repoUrl: '',
-      liveUrl: '',
-    },
-  ])
+  const [projects, setProjects] = useState([])
   const [certifications, setCertifications] = useState([])
 
   // Step 4: Career Preferences
-  const [targetRoles, setTargetRoles] = useState([
-    'Software Development Engineer (SDE)',
-    'Full Stack Developer',
-  ])
+  const [targetRoles, setTargetRoles] = useState([])
   const [workMode, setWorkMode] = useState('any')
   const [workType, setWorkType] = useState('both')
-  const [preferredLocations, setPreferredLocations] = useState([
-    'Bangalore',
-    'Remote (Worldwide)',
-  ])
-  const [expectedSalary, setExpectedSalary] = useState('8 - 14 LPA')
+  const [preferredLocations, setPreferredLocations] = useState([])
+  const [expectedSalary, setExpectedSalary] = useState('')
 
   // Ensure already-onboarded students never get stuck in onboarding
   useEffect(() => {
@@ -507,10 +489,9 @@ export function OnboardingPage() {
               <div>
                 <div className="onboarding-card__header">
                   <span className="onboarding-card__step-tag">Step 1 of 4</span>
-                  <h1 className="onboarding-card__title">Academic Foundation</h1>
+                  <h1 className="onboarding-card__title">Academic Background</h1>
                   <p className="onboarding-card__subtitle">
-                    Tell us about your educational background so we can calibrate your placement
-                    timeline and target benchmarks.
+                    Share your education details once so we never ask again before sessions.
                   </p>
                 </div>
 
@@ -763,10 +744,9 @@ export function OnboardingPage() {
               <div>
                 <div className="onboarding-card__header">
                   <span className="onboarding-card__step-tag">Step 3 of 4</span>
-                  <h1 className="onboarding-card__title">Projects & Credentials</h1>
+                  <h1 className="onboarding-card__title">Projects &amp; Certifications</h1>
                   <p className="onboarding-card__subtitle">
-                    Highlight your best practical engineering projects and earned certifications
-                    to build interview discussion points.
+                    Add real projects so Project Defence interviews ask grounded questions about what you built.
                   </p>
                 </div>
 
@@ -981,10 +961,9 @@ export function OnboardingPage() {
               <div>
                 <div className="onboarding-card__header">
                   <span className="onboarding-card__step-tag">Step 4 of 4</span>
-                  <h1 className="onboarding-card__title">Placement Goals & Preferences</h1>
+                  <h1 className="onboarding-card__title">Target Career Goals</h1>
                   <p className="onboarding-card__subtitle">
-                    Select the roles you are aiming for so CareerLaunch can tailor company
-                    question banks and mock interview difficulty.
+                    Select the roles you are aiming for so CareerLaunch highlights relevant paths and exercises.
                   </p>
                 </div>
 

@@ -13,7 +13,12 @@ import {
   getLearningSession,
   getLearningMessages,
   sendLearningMessage,
+  sendLearningMessageStream,
+  regenerateLearningMessageStream,
+  editAndResubmitLearningMessageStream,
+  submitLearningMessageFeedback,
   clearLearningMessages,
+  initiateLearningSession,
 } from '../controllers/learningController.js'
 
 const router = Router()
@@ -34,6 +39,11 @@ router.get('/conversations', requireAuth, listConversations)
 router.get('/conversations/:sessionId', requireAuth, getLearningSession)
 router.get('/conversations/:sessionId/messages', requireAuth, getLearningMessages)
 router.post('/conversations/:sessionId/messages', requireAuth, messageLimiter, sendLearningMessage)
+router.post('/conversations/:sessionId/messages/stream', requireAuth, messageLimiter, sendLearningMessageStream)
+router.post('/conversations/:sessionId/messages/:messageId/regenerate/stream', requireAuth, messageLimiter, regenerateLearningMessageStream)
+router.put('/conversations/:sessionId/messages/:messageId/stream', requireAuth, messageLimiter, editAndResubmitLearningMessageStream)
+router.patch('/conversations/:sessionId/messages/:messageId/feedback', requireAuth, submitLearningMessageFeedback)
+router.post('/conversations/:sessionId/initiate', requireAuth, messageLimiter, initiateLearningSession)
 router.patch('/conversations/:sessionId', requireAuth, renameConversation)
 router.delete('/conversations/:sessionId', requireAuth, deleteConversation)
 
@@ -42,6 +52,11 @@ router.post('/sessions', requireAuth, startOrGetLearningSession)
 router.get('/sessions/:sessionId', requireAuth, getLearningSession)
 router.get('/sessions/:sessionId/messages', requireAuth, getLearningMessages)
 router.post('/sessions/:sessionId/messages', requireAuth, messageLimiter, sendLearningMessage)
+router.post('/sessions/:sessionId/messages/stream', requireAuth, messageLimiter, sendLearningMessageStream)
+router.post('/sessions/:sessionId/messages/:messageId/regenerate/stream', requireAuth, messageLimiter, regenerateLearningMessageStream)
+router.put('/sessions/:sessionId/messages/:messageId/stream', requireAuth, messageLimiter, editAndResubmitLearningMessageStream)
+router.patch('/sessions/:sessionId/messages/:messageId/feedback', requireAuth, submitLearningMessageFeedback)
+router.post('/sessions/:sessionId/initiate', requireAuth, messageLimiter, initiateLearningSession)
 router.delete('/sessions/:sessionId/messages', requireAuth, clearLearningMessages)
 
 export default router

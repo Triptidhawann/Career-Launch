@@ -9,7 +9,6 @@ import {
   ChevronDown,
   Clock,
   Compass,
-  GraduationCap,
   Layers,
   LogOut,
   Menu,
@@ -28,7 +27,9 @@ import {
   LessonUnavailableState,
   LessonErrorState,
 } from '@/components/interview/LessonContentView'
+import { RoleSelectionHub3D } from '@/components/futuristic/RoleSelectionHub3D'
 import '@/styles/interview-preparation.css'
+import '@/styles/futuristic-prep.css'
 
 export function InterviewPreparationPage() {
   const { user, signOut } = useAuth()
@@ -219,11 +220,7 @@ export function InterviewPreparationPage() {
   const handleSelectRole = (role) => {
     setSessionRoleId(role.id)
     localStorage.setItem('careerlaunch_selected_prep_role', role.id)
-    if (role.id === 'frontend-developer') {
-      navigate('/interview-preparation/frontend-developer/skills')
-    } else {
-      navigate(`/interview-preparation/${role.id}`)
-    }
+    navigate(`/interview-preparation/${role.id}/skills`)
   }
 
   const handleClearRole = () => {
@@ -247,6 +244,23 @@ export function InterviewPreparationPage() {
     })
     return count
   }, [roadmapData])
+
+  if (!currentRoleId) {
+    return (
+      <RoleSelectionHub3D
+        displayName={displayName}
+        userEmail={profile?.email || user?.email || ''}
+        userInitials={userInitials}
+        loadingProfile={loading}
+        sessionRoleId={sessionRoleId}
+        studentTargetRoles={studentTargetRoles}
+        checkRoleMatch={checkRoleMatch}
+        onSelectRole={handleSelectRole}
+        onClearRole={handleClearRole}
+        onSignOut={handleSignOut}
+      />
+    )
+  }
 
   return (
     <div className="prep-page">
@@ -372,149 +386,6 @@ export function InterviewPreparationPage() {
       {/* 2. Main Content Area */}
       <main className="prep-main">
         <div className="container prep-container">
-          {/* SCENARIO A: No role selected in URL -> Landing Page */}
-          {!currentRoleId && (
-            <div>
-              {/* Active Role Indicator Banner if previously chosen */}
-              {sessionRoleId && (
-                <div className="prep-active-banner">
-                  <div className="prep-active-banner__info">
-                    <div className="prep-active-banner__icon">
-                      <GraduationCap size={20} />
-                    </div>
-                    <div>
-                      <div className="prep-active-banner__label">Resume Active Preparation Track</div>
-                      <h3 className="prep-active-banner__title">
-                        {INTERVIEW_ROLES.find((r) => r.id === sessionRoleId)?.title || sessionRoleId}
-                      </h3>
-                    </div>
-                  </div>
-                  <div className="prep-active-banner__actions">
-                    <Link
-                      to={`/interview-preparation/${sessionRoleId}`}
-                      className="prep-btn-primary"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <span>Continue Roadmap</span>
-                      <ArrowRight size={14} />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={handleClearRole}
-                      className="prep-btn-secondary"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Introduction Section */}
-              <section className="prep-hero" aria-label="Interview Preparation Introduction">
-                <span className="prep-hero__badge">
-                  <Sparkles size={13} />
-                  <span>Flagship Preparation Module</span>
-                </span>
-                <h1 className="prep-hero__title">
-                  Prepare with <em>purpose.</em>
-                </h1>
-                <h2 className="prep-hero__subtitle">
-                  Build the knowledge, confidence and skills needed for your next interview.
-                </h2>
-                <p className="prep-hero__desc">
-                  Structured technical curricula designed around actual campus hiring rubrics.
-                  Choose your target role below to anchor your core preparation baseline, system design
-                  fundamentals, and calibrated interview expectations.
-                </p>
-
-                <div className="prep-hero__features-row">
-                  <div className="prep-feature-pill">
-                    <CheckCircle2 size={14} color="var(--color-forest)" />
-                    <span>8 Role-Calibrated Tracks</span>
-                  </div>
-                  <div className="prep-feature-pill">
-                    <ShieldCheck size={14} color="var(--color-forest)" />
-                    <span>56 Specialized Modules</span>
-                  </div>
-                  <div className="prep-feature-pill">
-                    <Layers size={14} color="var(--color-terracotta)" />
-                    <span>117 Curated Technical Topics</span>
-                  </div>
-                </div>
-              </section>
-
-              {/* Personalisation Banner */}
-              {!loading && studentTargetRoles.length > 0 && (
-                <div className="prep-personalisation-banner" role="status">
-                  <div className="prep-personalisation-banner__icon">
-                    <Target size={16} />
-                  </div>
-                  <div>
-                    Personalised for your profile: Matching tracks are highlighted based on your stated target role (
-                    <strong>{studentTargetRoles.join(', ')}</strong>). You can choose or explore any role at any time.
-                  </div>
-                </div>
-              )}
-
-              {/* Role Selection Grid */}
-              <section className="prep-roles-section" aria-label="Role Selection">
-                <div className="prep-roles-section__header">
-                  <h3 className="prep-roles-section__title">Choose your target role</h3>
-                  <p className="prep-roles-section__desc">
-                    Select a specialization track to review its core domain syllabus, milestone roadmap, and learning objectives.
-                  </p>
-                </div>
-
-                <div className="prep-roles-grid">
-                  {INTERVIEW_ROLES.map((role) => {
-                    const RoleIcon = role.icon
-                    const isRecommended = checkRoleMatch(role)
-                    const isCurrentActive = sessionRoleId === role.id
-
-                    return (
-                      <article
-                        key={role.id}
-                        className={`prep-role-card ${isCurrentActive ? 'prep-role-card--active' : ''}`}
-                        onClick={() => handleSelectRole(role)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            handleSelectRole(role)
-                          }
-                        }}
-                        aria-label={role.title}
-                      >
-                        <div className="prep-role-card__top">
-                          <div className="prep-role-card__icon-wrap">
-                            <RoleIcon size={22} />
-                          </div>
-                          {isRecommended && (
-                            <span className="prep-role-card__match-badge">
-                              <Sparkles size={10} />
-                              <span>Recommended</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <h4 className="prep-role-card__title">{role.title}</h4>
-                        <p className="prep-role-card__desc">{role.description}</p>
-
-                        <div className="prep-role-card__footer">
-                          <span className="prep-role-card__action-text">
-                            <span>Explore Roadmap</span>
-                            <ArrowRight size={13} />
-                          </span>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-              </section>
-            </div>
-          )}
-
           {/* SCENARIO B: Invalid roleId in URL -> 404 Fallback Card */}
           {currentRoleId && !roadmapData && (
             <div className="prep-not-found-card" role="alert">
@@ -714,14 +585,21 @@ export function InterviewPreparationPage() {
                   </div>
 
                   <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Link
+                      to={`/interview-preparation/${currentRoleId}/skills`}
+                      className="prep-btn-primary"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <Sparkles size={13} />
+                      <span>Assess Skills &amp; Personalize Learning</span>
+                    </Link>
                     {currentRoleId === 'frontend-developer' && (
                       <Link
                         to="/interview-preparation/frontend-developer/setup"
-                        className="prep-btn-primary"
-                        style={{ textDecoration: 'none' }}
+                        className="roadmap-hero__switch-btn"
                       >
-                        <Sparkles size={13} />
-                        <span>Personalise Preparation Plan</span>
+                        <span>Preparation Plan</span>
+                        <ArrowRight size={13} />
                       </Link>
                     )}
                     <Link

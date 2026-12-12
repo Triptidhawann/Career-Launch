@@ -5,13 +5,13 @@
 
 :root {
   /* Core Editorial Palette (Strict: No Blue/Neon) */
-  --color-ivory: #F6F2E9;
+  --color-ivory: #F5F1E7;
   --color-ivory-dark: #EDE7DB;
-  --color-forest: #24372F;
-  --color-forest-dark: #1A2822;
+  --color-forest: #20382D;
+  --color-forest-dark: #172A21;
   --color-forest-card: #2D4238;
-  --color-forest-surface: rgba(36, 55, 47, 0.7);
-  --color-terracotta: #C66A4A;
+  --color-forest-surface: rgba(32, 56, 45, 0.7);
+  --color-terracotta: #C77D5D;
   --color-terracotta-hover: #B35A3B;
   --color-terracotta-light: rgba(198, 106, 74, 0.12);
   --color-terracotta-glow: rgba(198, 106, 74, 0.25);

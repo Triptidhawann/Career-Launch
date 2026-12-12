@@ -634,6 +634,176 @@ export async function sendLearningMessage(sessionId, content) {
 }
 
 /**
+ * Shared SSE stream parser for learning assistant endpoints.
+ */
+async function streamLearningSse(url, { method = 'POST', body = {}, signal, onMeta, onStatus, onDelta, onDone } = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(url, {
+    method,
+    headers: {
+      ...headers,
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(body),
+    signal,
+  })
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error || `Request failed (HTTP ${res.status})`)
+  }
+
+  const reader = res.body?.getReader()
+  if (!reader) {
+    throw new Error('Streaming response body is not available in this browser.')
+  }
+
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let donePayload = null
+
+  const dispatchEventBlock = (block) => {
+    const lines = block.split('\n')
+    let eventName = 'message'
+    const dataLines = []
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim())
+      }
+    }
+    if (dataLines.length === 0) return
+
+    const rawData = dataLines.join('\n')
+    let parsed
+    try {
+      parsed = JSON.parse(rawData)
+    } catch {
+      return
+    }
+
+    if (eventName === 'meta') onMeta?.(parsed)
+    else if (eventName === 'status') onStatus?.(parsed)
+    else if (eventName === 'delta') onDelta?.(parsed)
+    else if (eventName === 'done') {
+      donePayload = parsed
+      onDone?.(parsed)
+    } else if (eventName === 'error') {
+      throw new Error(parsed.error || 'AI Learning Assistant generation temporarily failed.')
+    }
+  }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop() || ''
+
+    for (const block of blocks) {
+      if (block.trim()) {
+        dispatchEventBlock(block)
+      }
+    }
+  }
+
+  if (buffer.trim()) {
+    dispatchEventBlock(buffer)
+  }
+
+  return donePayload
+}
+
+/**
+ * Streams a student message and receives real-time token deltas via SSE.
+ */
+export async function sendLearningMessageStream(
+  sessionId,
+  { content, learningMode = null, signal, onMeta, onStatus, onDelta, onDone } = {},
+) {
+  return streamLearningSse(
+    `${API_BASE}/learning/sessions/${encodeURIComponent(sessionId)}/messages/stream`,
+    {
+      method: 'POST',
+      body: { content, learningMode },
+      signal,
+      onMeta,
+      onStatus,
+      onDelta,
+      onDone,
+    },
+  )
+}
+
+/**
+ * Regenerates an assistant response via SSE streaming.
+ */
+export async function regenerateLearningMessageStream(
+  sessionId,
+  messageId,
+  { learningMode = null, signal, onMeta, onStatus, onDelta, onDone } = {},
+) {
+  return streamLearningSse(
+    `${API_BASE}/learning/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/regenerate/stream`,
+    {
+      method: 'POST',
+      body: { learningMode },
+      signal,
+      onMeta,
+      onStatus,
+      onDelta,
+      onDone,
+    },
+  )
+}
+
+/**
+ * Edits and resubmits a user message, streaming the fresh assistant reply via SSE.
+ */
+export async function editLearningMessageStream(
+  sessionId,
+  messageId,
+  { content, learningMode = null, signal, onMeta, onStatus, onDelta, onDone } = {},
+) {
+  return streamLearningSse(
+    `${API_BASE}/learning/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/stream`,
+    {
+      method: 'PUT',
+      body: { content, learningMode },
+      signal,
+      onMeta,
+      onStatus,
+      onDelta,
+      onDone,
+    },
+  )
+}
+
+/**
+ * Saves student feedback ('up' | 'down' | null) on an assistant message.
+ */
+export async function submitLearningMessageFeedback(sessionId, messageId, feedback) {
+  const headers = await getAuthHeader()
+  const res = await fetch(
+    `${API_BASE}/learning/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/feedback`,
+    {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ feedback }),
+    },
+  )
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to submit feedback (HTTP ${res.status})`)
+  }
+
+  return data
+}
+
+/**
  * Clears message history for a learning session (resets to empty hero).
  *
  * @param {string} sessionId
@@ -981,4 +1151,269 @@ export async function fetchInterviewReport(interviewSessionId) {
   }
 
   return data
+}
+
+// ==========================================================================
+// PHASE 1.5: SKILL ASSESSMENT & PERSONALIZED ROADMAP API
+// ==========================================================================
+
+async function assessmentJsonFetch(url, options = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      ...headers,
+      ...(options.headers || {}),
+    },
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || data.details || `Request failed (HTTP ${res.status})`)
+  }
+  return data
+}
+
+export function fetchAssessmentOverview(roleId = 'frontend-developer') {
+  return assessmentJsonFetch(`${API_BASE}/assessment/overview/${encodeURIComponent(roleId)}`)
+}
+
+export function saveSelfAssessment(payload) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/self-assessment`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function startSkillDiagnostic(assessmentId) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/${encodeURIComponent(assessmentId)}/diagnostic/start`, {
+    method: 'POST',
+  })
+}
+
+export function saveDiagnosticAnswer(assessmentId, payload) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/${encodeURIComponent(assessmentId)}/answer`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function postponeSkillAssessment(assessmentId) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/${encodeURIComponent(assessmentId)}/postpone`, {
+    method: 'POST',
+  })
+}
+
+export function submitSkillAssessment(assessmentId, answers = {}) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/${encodeURIComponent(assessmentId)}/submit`, {
+    method: 'POST',
+    body: JSON.stringify({ answers }),
+  })
+}
+
+export function fetchSkillAssessment(assessmentId) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/${encodeURIComponent(assessmentId)}`)
+}
+
+export function generateSkillRoadmap(assessmentId, forceRegenerate = false) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/${encodeURIComponent(assessmentId)}/roadmap/generate`, {
+    method: 'POST',
+    body: JSON.stringify({ forceRegenerate }),
+  })
+}
+
+export function fetchPersonalizedRoadmap(roadmapId) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/roadmap/${encodeURIComponent(roadmapId)}`)
+}
+
+export function fetchRoleRoadmaps(roleId = 'frontend-developer') {
+  return assessmentJsonFetch(`${API_BASE}/assessment/roadmaps/${encodeURIComponent(roleId)}`)
+}
+
+export function updateRoadmapTopicStatus(roadmapId, topicId, status, confirmPracticed = false) {
+  return assessmentJsonFetch(
+    `${API_BASE}/assessment/roadmap/${encodeURIComponent(roadmapId)}/topics/${encodeURIComponent(topicId)}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status, confirmPracticed }),
+    },
+  )
+}
+
+export function startLearningFromTopic(roadmapId, topicId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/assessment/roadmap/${encodeURIComponent(roadmapId)}/topics/${encodeURIComponent(topicId)}/start-learning`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export function completeOnboardingAndRoadmap(payload) {
+  return assessmentJsonFetch(`${API_BASE}/assessment/onboarding/complete`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function startAssistantFromRoadmap(roadmapId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/assessment/roadmap/${encodeURIComponent(roadmapId)}/start-assistant`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export function initiateLearningSession(sessionId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/learning/sessions/${encodeURIComponent(sessionId)}/initiate`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export function fetchJourneysOverview() {
+  return assessmentJsonFetch(`${API_BASE}/journeys/overview`)
+}
+
+export function fetchSkillJourney(roleId, skillId, skillName = null) {
+  const qs = skillName ? `?skillName=${encodeURIComponent(skillName)}` : ''
+  return assessmentJsonFetch(
+    `${API_BASE}/journeys/skill/${encodeURIComponent(roleId)}/${encodeURIComponent(skillId)}${qs}`,
+  )
+}
+
+export function startNewLearningJourney(payload) {
+  return assessmentJsonFetch(`${API_BASE}/journeys/start-new`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function saveJourneyOnboardingDraft(journeyId, payload) {
+  return assessmentJsonFetch(`${API_BASE}/journeys/${encodeURIComponent(journeyId)}/onboarding-draft`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function completeJourneyOnboarding(payload) {
+  return assessmentJsonFetch(`${API_BASE}/journeys/complete-onboarding`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateJourneyPreferences(journeyId, payload) {
+  return assessmentJsonFetch(`${API_BASE}/journeys/${encodeURIComponent(journeyId)}/preferences`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function resumeLearningJourney(journeyId) {
+  return assessmentJsonFetch(`${API_BASE}/journeys/${encodeURIComponent(journeyId)}/resume`, {
+    method: 'POST',
+  })
+}
+
+export function archiveLearningJourney(journeyId) {
+  return assessmentJsonFetch(`${API_BASE}/journeys/${encodeURIComponent(journeyId)}/archive`, {
+    method: 'PATCH',
+  })
+}
+
+// ==========================================================================
+// ADAPTIVE PRACTICE & PERSONALIZED MOCK INTERVIEW ECOSYSTEM API
+// ==========================================================================
+
+export function fetchPracticeAdaptiveContext({ roleId, skillId, skillName, topicTitle, difficulty } = {}) {
+  const qs = new URLSearchParams()
+  if (roleId) qs.set('roleId', roleId)
+  if (skillId) qs.set('skillId', skillId)
+  if (skillName) qs.set('skillName', skillName)
+  if (topicTitle) qs.set('topicTitle', topicTitle)
+  if (difficulty) qs.set('difficulty', difficulty)
+  return assessmentJsonFetch(`${API_BASE}/practice/profile?${qs.toString()}`)
+}
+
+export function startAdaptivePractice(payload) {
+  return assessmentJsonFetch(`${API_BASE}/practice/start`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function saveAdaptivePracticeAnswer(practiceSessionId, payload) {
+  return assessmentJsonFetch(
+    `${API_BASE}/practice/${encodeURIComponent(practiceSessionId)}/answer`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function submitAdaptivePractice(practiceSessionId, payload = {}) {
+  return assessmentJsonFetch(
+    `${API_BASE}/practice/${encodeURIComponent(practiceSessionId)}/submit`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function retryIncorrectAdaptivePractice(practiceSessionId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/practice/${encodeURIComponent(practiceSessionId)}/retry-incorrect`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export function fetchPracticeHistory({ skillId, mode, limit = 30 } = {}) {
+  const qs = new URLSearchParams()
+  if (skillId) qs.set('skillId', skillId)
+  if (mode) qs.set('mode', mode)
+  if (limit) qs.set('limit', String(limit))
+  return assessmentJsonFetch(`${API_BASE}/practice/history?${qs.toString()}`)
+}
+
+export function fetchPracticeSessionById(practiceSessionId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/practice/${encodeURIComponent(practiceSessionId)}`,
+  )
+}
+
+export function fetchInterviewStudioContext({ roleId, skillId, skillName, topicTitle } = {}) {
+  const qs = new URLSearchParams()
+  if (roleId) qs.set('roleId', roleId)
+  if (skillId) qs.set('skillId', skillId)
+  if (skillName) qs.set('skillName', skillName)
+  if (topicTitle) qs.set('topicTitle', topicTitle)
+  return assessmentJsonFetch(`${API_BASE}/interview/studio/context?${qs.toString()}`)
+}
+
+export function pauseInterviewSession(interviewSessionId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/pause`,
+    { method: 'POST' },
+  )
+}
+
+export function retryInterviewSession(interviewSessionId) {
+  return assessmentJsonFetch(
+    `${API_BASE}/interview/sessions/${encodeURIComponent(interviewSessionId)}/retry`,
+    { method: 'POST' },
+  )
+}
+
+export function fetchUnifiedHistory({ filter = 'all', limit = 40 } = {}) {
+  const qs = new URLSearchParams()
+  if (filter) qs.set('filter', filter)
+  if (limit) qs.set('limit', String(limit))
+  return assessmentJsonFetch(`${API_BASE}/history/unified?${qs.toString()}`)
 }

@@ -2,8 +2,23 @@ import mongoose from 'mongoose'
 import { InterviewSession } from '../models/InterviewSession.js'
 import { LearningSession } from '../models/LearningSession.js'
 import { LearningMessage } from '../models/LearningMessage.js'
+import { StudentProfile } from '../models/StudentProfile.js'
 import { interviewAIService } from '../services/interview/interviewAIService.js'
 import { getSkillsByRoleId } from '../data/roleSkillTaxonomy.js'
+import {
+  buildAdaptiveKnowledgeProfile,
+  recordKnowledgeEvidenceBatch,
+} from '../services/profile/studentKnowledgeProfileService.js'
+
+const VALID_CATEGORIES = [
+  'skill_technical',
+  'project_defence',
+  'hr',
+  'mixed',
+  'topic_specific',
+]
+
+const FORBIDDEN_DSA_RE = /\b(dsa|data[_\s-]?structures[_\s-]?(?:and|&)?[_\s-]?algorithms|leetcode|competitive[_\s-]?programming)\b/i
 
 const VALID_ROLE_IDS = [
   'frontend-developer',
@@ -193,27 +208,86 @@ export async function beginContextualInterview(req, res) {
 }
 
 /**
+ * GET /api/interview/studio/context
+ * Pre-populates Mock Interview Studio setup with StudentProfile, LearningJourneys,
+ * completed lessons, recent Practice outcomes, saved Projects, and adaptive calibration.
+ */
+export async function getInterviewStudioContext(req, res) {
+  try {
+    const firebaseUid = req.user?.uid
+    if (!firebaseUid) {
+      return res.status(401).json({ error: 'Unauthorized: Missing user authentication.' })
+    }
+
+    const { roleId = null, skillId = null, skillName = null, topicTitle = null } = req.query
+    const normalizedRole =
+      roleId === 'fullstack-developer' ? 'full-stack-developer' : roleId
+
+    const knowledgeProfile = await buildAdaptiveKnowledgeProfile({
+      firebaseUid,
+      roleId: normalizedRole,
+      skillId,
+      skillName,
+      topicTitle,
+    })
+
+    return res.status(200).json({
+      success: true,
+      knowledgeProfile,
+      savedProjects: knowledgeProfile.practicalExperience.projects,
+      recommendedDifficulty: knowledgeProfile.calibration.recommendedDifficulty,
+      weakConcepts: knowledgeProfile.demonstratedKnowledge.weakConcepts,
+      missingContextPrompts: knowledgeProfile.missingContextPrompts,
+    })
+  } catch (error) {
+    console.error('[InterviewController] getInterviewStudioContext error:', error)
+    return res.status(500).json({ error: 'Failed to load interview knowledge profile.' })
+  }
+}
+
+/**
  * POST /api/interview/studio/start
- * Starts a standalone technical interview with role, skill, and difficulty selection.
+ * Starts a Personalized Mock Interview across 5 categories:
+ * skill_technical | project_defence | hr | mixed | topic_specific.
  */
 export async function startStandaloneInterview(req, res) {
   try {
     const firebaseUid = req.user?.uid
     const {
-      roleId = 'frontend-developer',
+      roleId: rawRoleId = 'frontend-developer',
+      interviewCategory = 'mixed',
       selectedSkillIds = [],
       targetTopics = [],
+      specificTopic = null,
+      interviewObjective = null,
+      selectedProjectId = null,
+      selectedProject: inlineProject = null,
+      quickContextAnswers = null,
+      retryOfSessionId = null,
       interviewStyle = 'mixed',
-      experienceLevel = 'intermediate',
+      experienceLevel = null,
       durationMinutes = 30,
-    } = req.body
+    } = req.body || {}
 
     if (!firebaseUid) {
       return res.status(401).json({ error: 'Unauthorized: Missing user authentication.' })
     }
 
+    if (FORBIDDEN_DSA_RE.test(String(interviewCategory)) || FORBIDDEN_DSA_RE.test(String(interviewStyle))) {
+      return res.status(400).json({
+        error: 'DSA interview rounds are intentionally excluded from CareerLaunch Mock Interview Studio.',
+      })
+    }
+
+    if (!VALID_CATEGORIES.includes(interviewCategory)) {
+      return res.status(400).json({
+        error: `Unsupported interviewCategory '${interviewCategory}'. Allowed: ${VALID_CATEGORIES.join(', ')}`,
+      })
+    }
+
+    const roleId = rawRoleId === 'fullstack-developer' ? 'full-stack-developer' : rawRoleId
     if (!VALID_ROLE_IDS.includes(roleId)) {
-      return res.status(400).json({ error: `Invalid roleId '${roleId}'.` })
+      return res.status(400).json({ error: `Invalid roleId '${rawRoleId}'.` })
     }
 
     const roleData = getSkillsByRoleId(roleId)
@@ -222,18 +296,83 @@ export async function startStandaloneInterview(req, res) {
     let resolvedSkills = []
     if (Array.isArray(selectedSkillIds) && selectedSkillIds.length > 0) {
       resolvedSkills = selectedSkillIds
-        .map((id) => skillsById.get(id))
+        .map((id) => skillsById.get(id) || { id: String(id), name: String(id) })
         .filter(Boolean)
         .map((s) => ({ skillId: s.id, name: s.name }))
     }
 
-    // Default to top 2 skills if none selected
-    if (resolvedSkills.length === 0) {
+    if (resolvedSkills.length === 0 && interviewCategory !== 'hr') {
       resolvedSkills = (roleData?.skills || []).slice(0, 2).map((s) => ({
         skillId: s.id,
         name: s.name,
       }))
     }
+
+    const primarySkill = resolvedSkills[0] || null
+    const knowledgeProfile = await buildAdaptiveKnowledgeProfile({
+      firebaseUid,
+      roleId,
+      skillId: primarySkill?.skillId || null,
+      skillName: primarySkill?.name || null,
+      topicTitle: specificTopic || targetTopics?.[0] || null,
+      requestedDifficulty: experienceLevel,
+    })
+
+    // Resolve saved project cleanly for Project Defence or Mixed rounds
+    let resolvedProject = null
+    if (interviewCategory === 'project_defence' || selectedProjectId || inlineProject?.title) {
+      if (selectedProjectId) {
+        const prof = await StudentProfile.findOne({ firebaseUid }).lean()
+        const match = (prof?.projects || []).find(
+          (p, idx) => String(p._id || `proj-${idx}`) === String(selectedProjectId),
+        )
+        if (match) {
+          resolvedProject = {
+            projectId: String(match._id || selectedProjectId),
+            title: match.title,
+            description: match.description || '',
+            technologies: match.technologies || [],
+            roleContribution: inlineProject?.roleContribution || '',
+            challenges: inlineProject?.challenges || '',
+          }
+        }
+      } else if (inlineProject?.title) {
+        resolvedProject = {
+          projectId: inlineProject.projectId || 'custom',
+          title: String(inlineProject.title).trim(),
+          description: String(inlineProject.description || '').trim(),
+          technologies: Array.isArray(inlineProject.technologies) ? inlineProject.technologies : [],
+          roleContribution: String(inlineProject.roleContribution || '').trim(),
+          challenges: String(inlineProject.challenges || '').trim(),
+        }
+      } else if (knowledgeProfile.practicalExperience.projects.length > 0) {
+        const firstProj = knowledgeProfile.practicalExperience.projects[0]
+        resolvedProject = {
+          projectId: firstProj.projectId,
+          title: firstProj.title,
+          description: firstProj.description,
+          technologies: firstProj.technologies,
+          roleContribution: '',
+          challenges: '',
+        }
+      }
+
+      if (interviewCategory === 'project_defence' && !resolvedProject?.title) {
+        return res.status(400).json({
+          error: 'Please select or add at least one project before starting a Project Defence interview.',
+        })
+      }
+    }
+
+    if (interviewCategory === 'topic_specific' && !specificTopic && !targetTopics?.[0] && !primarySkill?.name) {
+      return res.status(400).json({
+        error: 'Please choose a topic or technology for your Topic-Specific Interview.',
+      })
+    }
+
+    const calibratedLevel = ['beginner', 'intermediate', 'advanced'].includes(experienceLevel)
+      ? experienceLevel
+      : knowledgeProfile.calibration.recommendedDifficulty
 
     const duration = [15, 30, 45].includes(Number(durationMinutes)) ? Number(durationMinutes) : 30
     const targetMainQuestions = DURATION_TARGETS[duration] || 7
@@ -243,7 +382,13 @@ export async function startStandaloneInterview(req, res) {
       selectedSkills: resolvedSkills,
       targetTopics: Array.isArray(targetTopics) ? targetTopics : [],
       interviewStyle,
-      experienceLevel,
+      experienceLevel: calibratedLevel,
+      interviewCategory,
+      specificTopic: specificTopic ? String(specificTopic).trim() : null,
+      selectedProject: resolvedProject,
+      interviewObjective: interviewObjective ? String(interviewObjective).trim() : null,
+      knowledgeProfile,
+      quickContextAnswers,
     })
 
     const firstTurn = {
@@ -253,8 +398,8 @@ export async function startStandaloneInterview(req, res) {
       questionType: initialQuestion.questionType,
       isFollowUp: false,
       topicName: initialQuestion.topicName,
-      skillName: initialQuestion.skillName || resolvedSkills[0]?.name,
-      difficulty: initialQuestion.difficulty || experienceLevel,
+      skillName: initialQuestion.skillName || primarySkill?.name || null,
+      difficulty: initialQuestion.difficulty || calibratedLevel,
       hintsGiven: [],
       reasoningForQuestion: initialQuestion.reasoningForQuestion,
       conversationalFeedback: initialQuestion.conversationalIntro,
@@ -263,12 +408,28 @@ export async function startStandaloneInterview(req, res) {
     const interviewSession = await InterviewSession.create({
       firebaseUid,
       interviewType: 'standalone_studio',
+      interviewCategory,
+      specificTopic: specificTopic ? String(specificTopic).trim() : null,
+      interviewObjective: interviewObjective ? String(interviewObjective).trim() : null,
+      selectedProject: resolvedProject,
+      quickContextAnswers: quickContextAnswers || null,
+      knowledgeProfileSnapshot: {
+        inferredOnboardingLevel: knowledgeProfile.selfReportedKnowledge.inferredOnboardingLevel,
+        completedLessonsCount: knowledgeProfile.roadmapExposure.completedLessonsCount,
+        recentPracticeAverage: knowledgeProfile.demonstratedKnowledge.recentPracticeAverage,
+        weakConcepts: knowledgeProfile.demonstratedKnowledge.weakConcepts,
+        demonstratedStrengths: knowledgeProfile.demonstratedKnowledge.demonstratedStrengths,
+        calibrationReason: knowledgeProfile.calibration.reason,
+      },
+      retryOfSessionId:
+        retryOfSessionId && mongoose.isValidObjectId(retryOfSessionId) ? retryOfSessionId : null,
+      isSimulated: Boolean(initialQuestion.isSimulated),
       roleId,
       roleTitle: roleData?.roleTitle || 'Software Engineer',
       selectedSkills: resolvedSkills,
       targetTopics: Array.isArray(targetTopics) ? targetTopics : [],
       interviewStyle,
-      experienceLevel,
+      experienceLevel: calibratedLevel,
       durationMinutes: duration,
       targetMainQuestions,
       status: 'in_progress',
@@ -287,8 +448,9 @@ export async function startStandaloneInterview(req, res) {
     })
   } catch (error) {
     console.error('[InterviewController] startStandaloneInterview error:', error)
-    return res.status(500).json({
-      error: 'Failed to start standalone interview.',
+    const status = error.statusCode === 503 ? 503 : 500
+    return res.status(status).json({
+      error: error.message || 'Failed to start personalized interview.',
       details: error.message,
     })
   }
@@ -323,6 +485,11 @@ export async function listInterviewSessions(req, res) {
       sessions: sessions.map((s) => ({
         sessionId: s._id,
         interviewType: s.interviewType,
+        interviewCategory: s.interviewCategory || 'mixed',
+        specificTopic: s.specificTopic || null,
+        selectedProjectTitle: s.selectedProject?.title || null,
+        isSimulated: Boolean(s.isSimulated),
+        retryOfSessionId: s.retryOfSessionId || null,
         sourceConversationTitle: s.sourceConversationTitle,
         roleId: s.roleId,
         roleTitle: s.roleTitle,
@@ -331,8 +498,9 @@ export async function listInterviewSessions(req, res) {
         durationMinutes: s.durationMinutes,
         status: s.status,
         turnCount: s.turns?.length || 0,
-        overallScore: s.finalReport?.overallScore || null,
+        overallScore: s.finalReport?.overallScore ?? null,
         overallBand: s.finalReport?.overallBand || null,
+        summary: s.finalReport?.summary || null,
         createdAt: s.createdAt,
         completedAt: s.completedAt,
       })),
@@ -426,6 +594,11 @@ export async function submitInterviewAnswer(req, res) {
       })
     }
 
+    // Resume from paused state seamlessly if student submits again
+    if (session.status === 'paused') {
+      session.status = 'in_progress'
+    }
+
     const trimmedAnswer = studentAnswer.trim()
     const trimmedCode = studentCode.trim()
 
@@ -433,24 +606,39 @@ export async function submitInterviewAnswer(req, res) {
       return res.status(400).json({ error: 'Please provide an answer explanation or code before submitting.' })
     }
 
-    // Mark answer on turn
+    // Save last draft answer cleanly BEFORE calling AI so interrupted sessions never lose text
     currentTurn.studentAnswer = trimmedAnswer || null
     currentTurn.studentCode = trimmedCode || null
-    currentTurn.answeredAt = new Date()
     currentTurn.timeSpentSeconds = Math.max(0, parseInt(timeSpentSeconds, 10) || 0)
 
-    // Evaluate answer and generate next adaptive step
-    const { evaluation, conversationalFeedback, decision, nextQuestion } =
-      await interviewAIService.evaluateAnswerAndDetermineNextTurn({
+    let evalResult
+    try {
+      evalResult = await interviewAIService.evaluateAnswerAndDetermineNextTurn({
         session,
         currentTurn,
         studentAnswer: trimmedAnswer,
         studentCode: trimmedCode,
       })
+    } catch (aiErr) {
+      session.status = 'paused'
+      session.lastActivityAt = new Date()
+      await session.save().catch(() => {})
+      return res.status(aiErr.statusCode === 503 ? 503 : 500).json({
+        error: aiErr.message || 'AI interviewer temporarily interrupted. Your session and answer draft were safely paused.',
+        interruptedSaved: true,
+        session: sanitizeSessionForClient(session),
+      })
+    }
 
+    const { evaluation, conversationalFeedback, decision, nextQuestion } = evalResult
+
+    currentTurn.answeredAt = new Date()
     currentTurn.evaluation = evaluation
     currentTurn.evaluationStatus = 'evaluated'
     currentTurn.conversationalFeedback = conversationalFeedback
+    if (evalResult.isSimulated) {
+      session.isSimulated = true
+    }
 
     // Update main/follow-up question count
     if (currentTurn.isFollowUp) {
@@ -480,6 +668,7 @@ export async function submitInterviewAnswer(req, res) {
         questionsSkipped: session.turns.filter((t) => t.isSkipped).length,
         hintsUsedTotal: session.turns.reduce((acc, t) => acc + (t.hintsGiven?.length || 0), 0),
       }
+      await recordInterviewEvidence(session)
     } else if (nextQuestion) {
       // Append next turn
       const nextTurnIndex = session.turns.length
@@ -670,6 +859,7 @@ export async function concludeInterview(req, res) {
         hintsUsedTotal: session.turns.reduce((acc, t) => acc + (t.hintsGiven?.length || 0), 0),
       }
       await session.save()
+      await recordInterviewEvidence(session)
     }
 
     return res.status(200).json({
@@ -726,11 +916,114 @@ export async function getInterviewReport(req, res) {
 }
 
 /**
+ * POST /api/interview/sessions/:id/pause
+ * Explicitly pauses an active interview so the student can safely resume later without losing progress.
+ */
+export async function pauseInterviewSession(req, res) {
+  try {
+    const firebaseUid = req.user?.uid
+    const { id } = req.params
+    if (!firebaseUid) {
+      return res.status(401).json({ error: 'Unauthorized: Missing user authentication.' })
+    }
+    const session = await InterviewSession.findOne({ _id: id, firebaseUid })
+    if (!session) {
+      return res.status(404).json({ error: 'Interview session not found.' })
+    }
+    if (session.status !== 'completed') {
+      session.status = 'paused'
+      session.lastActivityAt = new Date()
+      await session.save()
+    }
+    return res.status(200).json({
+      success: true,
+      session: sanitizeSessionForClient(session),
+    })
+  } catch (error) {
+    console.error('[InterviewController] pauseInterviewSession error:', error)
+    return res.status(500).json({ error: 'Failed to pause interview session.' })
+  }
+}
+
+/**
+ * POST /api/interview/sessions/:id/retry
+ * Creates a fresh personalized interview repeating the same configuration with retry lineage.
+ */
+export async function retryInterviewSession(req, res) {
+  try {
+    const firebaseUid = req.user?.uid
+    const { id } = req.params
+    if (!firebaseUid) {
+      return res.status(401).json({ error: 'Unauthorized: Missing user authentication.' })
+    }
+    const prev = await InterviewSession.findOne({ _id: id, firebaseUid }).lean()
+    if (!prev) {
+      return res.status(404).json({ error: 'Previous interview session not found.' })
+    }
+
+    req.body = {
+      roleId: prev.roleId,
+      interviewCategory: prev.interviewCategory || 'mixed',
+      selectedSkillIds: (prev.selectedSkills || []).map((s) => s.skillId),
+      targetTopics: prev.targetTopics || [],
+      specificTopic: prev.specificTopic || null,
+      interviewObjective: prev.interviewObjective || null,
+      selectedProject: prev.selectedProject?.title ? prev.selectedProject : null,
+      quickContextAnswers: prev.quickContextAnswers || null,
+      retryOfSessionId: prev._id,
+      interviewStyle: prev.interviewStyle || 'mixed',
+      experienceLevel: prev.experienceLevel || 'intermediate',
+      durationMinutes: prev.durationMinutes || 30,
+    }
+    return startStandaloneInterview(req, res)
+  } catch (error) {
+    console.error('[InterviewController] retryInterviewSession error:', error)
+    return res.status(500).json({ error: 'Failed to initialize interview retry.' })
+  }
+}
+
+async function recordInterviewEvidence(session) {
+  try {
+    const items = (session.turns || [])
+      .filter((t) => t.evaluationStatus === 'evaluated' && !t.isSkipped)
+      .map((t) => {
+        const v = t.evaluation?.verdict
+        const outcome =
+          v === 'correct'
+            ? 'strong'
+            : v === 'partially_correct'
+              ? 'moderate'
+              : v === 'incorrect'
+                ? 'weak'
+                : 'unverified_exposure'
+        return {
+          concept: t.topicName || t.skillName || 'General',
+          outcome,
+          scorePercent: t.evaluation?.scoreTotal ?? null,
+          notes: t.evaluation?.evaluatorNotes || '',
+        }
+      })
+
+    if (items.length === 0) return
+    const primarySkill = session.selectedSkills?.[0]
+    await recordKnowledgeEvidenceBatch({
+      firebaseUid: session.firebaseUid,
+      roleId: session.roleId,
+      skillId: primarySkill?.skillId || session.specificTopic || 'general',
+      skillName: primarySkill?.name || session.specificTopic || session.roleTitle,
+      evidenceSource: 'interview',
+      sourceId: session._id,
+      items,
+    })
+  } catch (err) {
+    console.warn('[InterviewController] Non-fatal knowledge evidence sync error:', err.message)
+  }
+}
+
+/**
  * Client Sanitizer:
- * In accordance with the approved Deferred Evaluation decision,
- * numeric scores and internal evaluation grades are stripped from active interview turns.
- * Only conversational acknowledgements and question prompts are sent to client during the interview.
- * When status is 'completed', full evaluations are released.
+ * In accordance with Deferred Evaluation, numeric scores and internal evaluation grades
+ * remain strictly hidden during an active interview until status === 'completed'.
  */
 function sanitizeSessionForClient(session) {
   const isCompleted = session.status === 'completed'
@@ -739,6 +1032,13 @@ function sanitizeSessionForClient(session) {
   return {
     sessionId: doc._id,
     interviewType: doc.interviewType,
+    interviewCategory: doc.interviewCategory || 'mixed',
+    specificTopic: doc.specificTopic || null,
+    interviewObjective: doc.interviewObjective || null,
+    selectedProject: doc.selectedProject || null,
+    knowledgeProfileSnapshot: doc.knowledgeProfileSnapshot || null,
+    retryOfSessionId: doc.retryOfSessionId || null,
+    isSimulated: Boolean(doc.isSimulated),
     sourceConversationId: doc.sourceConversationId,
     sourceConversationTitle: doc.sourceConversationTitle,
     roleId: doc.roleId,
@@ -773,7 +1073,6 @@ function sanitizeSessionForClient(session) {
       hintsGiven: t.hintsGiven?.map((h) => h.hintText) || [],
       conversationalFeedback: t.conversationalFeedback,
       groundingEvidence: t.groundingEvidence,
-      // Deferred Evaluation: hide raw evaluation scores until interview is completed
       evaluation: isCompleted ? t.evaluation : undefined,
     })),
     finalReport: isCompleted ? doc.finalReport : undefined,

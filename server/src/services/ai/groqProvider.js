@@ -91,10 +91,12 @@ export class GroqProvider extends BaseAIProvider {
 
         if (!response.ok) {
           const errBody = await response.text()
-          const isTpmOverflow = response.status === 413 && (errBody.includes('tokens per minute') || errBody.includes('rate_limit_exceeded'))
+          const isTpmOverflow =
+            (response.status === 429 || response.status === 413) &&
+            (errBody.includes('tokens per minute') || errBody.includes('rate_limit_exceeded'))
           const isTpdOverflow = (response.status === 429 || response.status === 413) && (errBody.includes('tokens per day') || errBody.includes('TPD'))
-          if (isTpdOverflow && model !== AI_CONFIG.groq.fallbackModel && AI_CONFIG.groq.fallbackModel) {
-            console.warn('[GroqProvider] Primary model ' + model + ' reached daily limit (TPD). Seamlessly failing over to ' + AI_CONFIG.groq.fallbackModel + '...')
+          if ((isTpdOverflow || isTpmOverflow || response.status === 429) && model !== AI_CONFIG.groq.fallbackModel && AI_CONFIG.groq.fallbackModel) {
+            console.warn('[GroqProvider] Primary model ' + model + ' hit rate/quota limit (' + response.status + '). Failing over to ' + AI_CONFIG.groq.fallbackModel + '...')
             clearTimeout(timeout)
             return this.chatCompletion({
               messages,
@@ -170,6 +172,181 @@ export class GroqProvider extends BaseAIProvider {
   }
 
   /**
+   * Executes streaming Groq chat completion via Server-Sent Events (SSE).
+   *
+   * @param {object} params
+   * @param {Array<{ role: string, content: string }>} params.messages
+   * @param {object} [params.responseFormat={ type: 'json_object' }]
+   * @param {number} [params.temperature]
+   * @param {number} [params.maxTokens]
+   * @param {object} [params.options]
+   * @param {AbortSignal} [params.signal]
+   * @param {(chunk: string) => void} [params.onReasoning]
+   * @param {(chunk: string) => void} [params.onContentChunk]
+   * @returns {Promise<{ content: object | string, rawText: string, tokenUsage: object, durationMs: number, model: string }>}
+   */
+  async chatCompletionStream({
+    messages,
+    responseFormat = { type: 'json_object' },
+    temperature,
+    maxTokens,
+    options = {},
+    signal,
+    onReasoning,
+    onContentChunk,
+  }) {
+    const url = AI_CONFIG.groq.baseUrl
+    const model = options.model || this.modelId
+    const temp = temperature ?? (options.temperature ?? AI_CONFIG.groq.temperature)
+    const tokens = maxTokens ?? (options.maxTokens ?? AI_CONFIG.groq.maxTokens)
+
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), AI_CONFIG.groq.timeoutMs * 2)
+    const onExternalAbort = () => controller.abort()
+    if (signal) {
+      if (signal.aborted) controller.abort()
+      else signal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+
+    const startTime = performance.now()
+
+    try {
+      const bodyPayload = {
+        model,
+        messages,
+        temperature: temp,
+        max_tokens: tokens,
+        stream: true,
+      }
+      if (responseFormat) {
+        bodyPayload.response_format = responseFormat
+      }
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bodyPayload),
+        signal: controller.signal,
+      })
+
+      if (!response.ok) {
+        const errBody = await response.text()
+        const isRateOrQuotaOverflow =
+          (response.status === 429 || response.status === 413) &&
+          (errBody.includes('tokens per day') ||
+            errBody.includes('TPD') ||
+            errBody.includes('tokens per minute') ||
+            errBody.includes('rate_limit_exceeded'))
+        if (
+          (isRateOrQuotaOverflow || response.status === 429) &&
+          model !== AI_CONFIG.groq.fallbackModel &&
+          AI_CONFIG.groq.fallbackModel
+        ) {
+          console.warn(
+            '[GroqProvider] Primary model ' +
+              model +
+              ' hit rate/quota limit (' +
+              response.status +
+              ') on stream. Failing over to ' +
+              AI_CONFIG.groq.fallbackModel,
+          )
+          clearTimeout(timeout)
+          if (signal) signal.removeEventListener('abort', onExternalAbort)
+          return this.chatCompletionStream({
+            messages,
+            responseFormat,
+            temperature,
+            maxTokens,
+            options: { ...options, model: AI_CONFIG.groq.fallbackModel },
+            signal,
+            onReasoning,
+            onContentChunk,
+          })
+        }
+        throw new Error(`Groq API Error (${response.status}): ${errBody}`)
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let rawText = ''
+      let tokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim()
+          if (!line || !line.startsWith('data:')) continue
+          const dataStr = line.slice(5).trim()
+          if (!dataStr || dataStr === '[DONE]') continue
+
+          try {
+            const parsedChunk = JSON.parse(dataStr)
+            const delta = parsedChunk?.choices?.[0]?.delta
+            if (delta?.reasoning && onReasoning) {
+              onReasoning(delta.reasoning)
+            }
+            if (typeof delta?.content === 'string' && delta.content.length > 0) {
+              rawText += delta.content
+              if (onContentChunk) {
+                onContentChunk(delta.content)
+              }
+            }
+            const usage = parsedChunk?.x_groq?.usage || parsedChunk?.usage
+            if (usage) {
+              tokenUsage = {
+                promptTokens: usage.prompt_tokens || 0,
+                completionTokens: usage.completion_tokens || 0,
+                totalTokens: usage.total_tokens || 0,
+              }
+            }
+          } catch {
+            // Ignore malformed SSE keep-alive or partial chunk lines
+          }
+        }
+      }
+
+      clearTimeout(timeout)
+      const durationMs = Number((performance.now() - startTime).toFixed(2))
+
+      if (!rawText) {
+        throw new Error('Groq returned empty streaming completion content.')
+      }
+
+      let parsed = null
+      if (responseFormat?.type === 'json_object') {
+        try {
+          parsed = JSON.parse(rawText)
+        } catch (jsonErr) {
+          throw new Error(
+            `Failed to parse Groq streamed response as JSON: ${jsonErr.message}. Raw text: ${rawText.substring(0, 200)}...`,
+          )
+        }
+      }
+
+      return {
+        content: parsed !== null ? parsed : rawText,
+        rawText,
+        tokenUsage,
+        durationMs,
+        model,
+      }
+    } finally {
+      clearTimeout(timeout)
+      if (signal) signal.removeEventListener('abort', onExternalAbort)
+    }
+  }
+
+  /**
    * Executes Groq chat completion with JSON Object formatting for lessons.
    */
   async generateLesson({ systemPrompt, userPrompt, options = {} }) {
@@ -202,6 +379,90 @@ export class MockGroqProvider extends BaseAIProvider {
 
   isAvailable() {
     return true
+  }
+
+  /**
+   * Deterministic mock chat completion for offline mode when GROQ_API_KEY is not configured.
+   *
+   * @param {object} params
+   * @param {Array<{role: string, content: string}>} [params.messages]
+   * @returns {Promise<{ content: object, rawText: string, model: string, tokenUsage: object, durationMs: number }>}
+   */
+  async chatCompletion({ messages = [] } = {}) {
+    const startTime = performance.now()
+    const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')?.content || ''
+    const isRoadmapRequest = /from scratch|roadmap|learning path|study plan|curriculum/i.test(lastUserMessage)
+
+    const payload = isRoadmapRequest
+      ? {
+          reply:
+            'Here is a starter offline roadmap while `GROQ_API_KEY` is not yet configured in `server/.env`. Add your `GROQ_API_KEY` to `server/.env` and restart the backend to enable live Groq AI responses.',
+          type: 'roadmap',
+          isOutOfScope: false,
+          roadmap: {
+            title: 'Starter Learning Roadmap (Offline Mode)',
+            objective: `Structured foundations for: ${lastUserMessage}`,
+            estimatedWeeks: 2,
+            milestones: [
+              {
+                title: 'Core Foundations & Mental Models',
+                estimatedHours: 6,
+                prerequisites: [],
+                practicalExercise: 'Summarize key concepts and trace an end-to-end request or execution flow.',
+                topics: [
+                  {
+                    title: 'Core Concepts',
+                    description: 'Foundational mechanics and terminology.',
+                    subtopics: ['Architecture overview', 'Core execution lifecycle'],
+                    interviewCheckpoints: ['Explain how the pieces interact end to end.'],
+                  },
+                ],
+              },
+            ],
+          },
+          prerequisiteCheck: null,
+          suggestedActions: ['Explain core concepts in detail', 'Give me an interview question'],
+          detectedKnowledge: { stated: [], demonstrated: [], activeSkill: '' },
+        }
+      : {
+          reply:
+            `[Offline Mock Mode] \`GROQ_API_KEY\` is not set in \`server/.env\`, so live Groq inference is disabled.\n\nTo enable full AI Learning Assistant & AI Interview Studio responses for "${lastUserMessage}", add \`GROQ_API_KEY=your_key\` to \`server/.env\` and restart the backend server.`,
+          type: 'text',
+          isOutOfScope: false,
+          prerequisiteCheck: null,
+          suggestedActions: ['Create a learning roadmap from scratch'],
+          detectedKnowledge: { stated: [], demonstrated: [], activeSkill: '' },
+        }
+
+    const durationMs = Number((performance.now() - startTime).toFixed(2))
+    return {
+      content: payload,
+      rawText: JSON.stringify(payload),
+      model: this.modelId,
+      tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      durationMs,
+    }
+  }
+
+  /**
+   * Streaming version of mock chatCompletion for offline verification.
+   */
+  async chatCompletionStream({ messages = [], signal, onContentChunk } = {}) {
+    const result = await this.chatCompletion({ messages })
+    const fullJson = result.rawText
+    const chunkSize = 24
+    for (let idx = 0; idx < fullJson.length; idx += chunkSize) {
+      if (signal?.aborted) {
+        const abortErr = new Error('Stream aborted by client')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
+      if (onContentChunk) {
+        onContentChunk(fullJson.slice(idx, idx + chunkSize))
+      }
+      await new Promise((r) => setTimeout(r, 15))
+    }
+    return result
   }
 
   /**

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Compass, LogOut, Mail, Menu, User, X } from 'lucide-react'
+import { ArrowRight, Compass, LogOut, Mail, Menu, X } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 
 export function Navbar() {
@@ -10,10 +10,7 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 20)
-    }
-
+    const handleScroll = () => setIsScrolled(window.scrollY > 20)
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
@@ -41,7 +38,6 @@ export function Navbar() {
   return (
     <header className={`navbar-wrapper ${isScrolled ? 'navbar-wrapper--scrolled' : ''}`}>
       <nav className="navbar" aria-label="Main navigation">
-        {/* Brand Logo */}
         <Link to="/" className="navbar__logo" aria-label="CareerLaunch Home">
           <div className="navbar__logo-icon">
             <Compass size={20} strokeWidth={2.4} />
@@ -51,17 +47,15 @@ export function Navbar() {
           </span>
         </Link>
 
-        {/* Desktop Links */}
         <div className="navbar__links">
-          <Link to="/interview-studio" className="navbar__link">Interview Studio</Link>
-          <a href="/#features" className="navbar__link">Features</a>
-          <a href="/#how-it-works" className="navbar__link">How It Works</a>
+          <Link to="/overview" className="navbar__link">Platform Overview</Link>
+          <a href="/#features" className="navbar__link">Capabilities</a>
+          <a href="/#how-it-works" className="navbar__link">Workflow</a>
         </div>
 
-        {/* Desktop Actions */}
         <div className="navbar__actions">
           {isAuthenticated ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               {!isEmailVerified && (
                 <Link
                   to="/verify-email"
@@ -87,47 +81,18 @@ export function Navbar() {
               <Link
                 to="/dashboard"
                 className="btn btn-forest"
-                style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
+                style={{ padding: '0.48rem 1rem', fontSize: '0.8rem' }}
               >
-                Dashboard
+                <span>Open Dashboard</span>
+                <ArrowRight size={14} />
               </Link>
-
-              <Link
-                to="/interview-preparation"
-                className="btn btn-outline-forest"
-                style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
-              >
-                Interview Prep
-              </Link>
-
-              <Link
-                to="/interview-studio"
-                className="btn btn-outline-forest"
-                style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
-              >
-                Interview Studio
-              </Link>
-
-              <span
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  color: 'var(--color-charcoal)',
-                }}
-              >
-                <User size={15} color="var(--color-forest)" />
-                <span>{displayName}</span>
-              </span>
 
               <button
                 type="button"
                 onClick={handleSignOut}
                 className="btn btn-outline-sand"
                 style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
-                title="Sign Out"
+                title={`Sign out (${displayName})`}
               >
                 <LogOut size={13} />
                 <span>Sign Out</span>
@@ -146,7 +111,6 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile Toggle */}
         <button
           type="button"
           className="navbar__mobile-toggle"
@@ -158,69 +122,30 @@ export function Navbar() {
         </button>
       </nav>
 
-      {/* Mobile Drawer */}
       <div
         className={`navbar__mobile-drawer ${mobileMenuOpen ? 'open' : ''}`}
         aria-hidden={!mobileMenuOpen}
       >
-        <Link
-          to="/interview-studio"
-          className="navbar__mobile-link"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          Interview Studio
+        <Link to="/overview" className="navbar__mobile-link" onClick={() => setMobileMenuOpen(false)}>
+          Platform Overview
         </Link>
-        <a
-          href="/#features"
-          className="navbar__mobile-link"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          Features
+        <a href="/#features" className="navbar__mobile-link" onClick={() => setMobileMenuOpen(false)}>
+          Capabilities
         </a>
-        <a
-          href="/#how-it-works"
-          className="navbar__mobile-link"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          How It Works
+        <a href="/#how-it-works" className="navbar__mobile-link" onClick={() => setMobileMenuOpen(false)}>
+          Workflow
         </a>
         <div className="navbar__mobile-actions">
           {isAuthenticated ? (
             <>
-              <div
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--color-sand)',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  color: 'var(--color-charcoal)',
-                }}
-              >
-                Signed in as: {displayName}
-              </div>
               <Link
                 to="/dashboard"
                 className="btn btn-forest"
                 onClick={() => setMobileMenuOpen(false)}
               >
-                Go to Dashboard
+                Open Dashboard
               </Link>
-              {!isEmailVerified && (
-                <Link
-                  to="/verify-email"
-                  className="btn btn-outline-dark"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  <Mail size={14} />
-                  <span>Verify Email Address</span>
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="btn btn-forest"
-              >
+              <button type="button" onClick={handleSignOut} className="btn btn-outline-dark">
                 <LogOut size={14} />
                 <span>Sign Out</span>
               </button>

@@ -7,27 +7,65 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Clock,
   Code,
   Compass,
   CornerDownRight,
   HelpCircle,
   Lightbulb,
   MessageSquare,
+  PauseCircle,
   RotateCcw,
   Send,
   SkipForward,
   Sparkles,
   StopCircle,
+  UserCheck,
 } from 'lucide-react'
 import {
   beginInterviewSession,
   concludeInterview,
   fetchInterviewSession,
+  pauseInterviewSession,
   requestInterviewHint,
+  retryInterviewSession,
   skipInterviewQuestion,
   submitInterviewAnswer,
 } from '@/lib/api'
 import '@/styles/interview-room.css'
+
+const CATEGORY_DISPLAY = {
+  skill_technical: {
+    label: 'Skill-Based Technical',
+    interviewer: 'Senior Technical Interviewer',
+  },
+  project_defence: {
+    label: 'Project Defence',
+    interviewer: 'Systems Architecture Reviewer',
+  },
+  hr: {
+    label: 'HR Interview',
+    interviewer: 'CareerLaunch Talent Partner',
+  },
+  mixed: {
+    label: 'Mixed Interview',
+    interviewer: 'Full-Round Panel Lead',
+  },
+  topic_specific: {
+    label: 'Topic-Specific',
+    interviewer: 'Domain Specialist Interviewer',
+  },
+}
+
+const DIMENSION_LABELS = {
+  technicalAccuracy: 'Technical Accuracy (25%)',
+  conceptualUnderstanding: 'Conceptual Understanding (25%)',
+  practicalApplication: 'Practical Application (20%)',
+  projectUnderstanding: 'Project Understanding (30%)',
+  behavioralQuality: 'Behavioral Response Quality (40%)',
+  problemSolving: 'Problem-Solving & Reasoning',
+  communication: 'Communication & Clarity',
+}
 
 export function ContextualInterviewPage() {
   const { interviewSessionId } = useParams()
@@ -45,6 +83,10 @@ export function ContextualInterviewPage() {
   const [isRequestingHint, setIsRequestingHint] = useState(false)
   const [isConcluding, setIsConcluding] = useState(false)
   const [isBeginning, setIsBeginning] = useState(false)
+  const [isRetrying, setIsRetrying] = useState(false)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [timerPaused, setTimerPaused] = useState(false)
+  const [turnError, setTurnError] = useState(null)
 
   // Load session from backend
   const loadSession = useCallback(async () => {
@@ -69,11 +111,36 @@ export function ContextualInterviewPage() {
     loadSession()
   }, [loadSession])
 
-  // Active question turn
+  // Active question turn & optional timer
   const turns = session?.turns || []
   const activeTurnIndex = session?.currentTurnIndex ?? 0
   const activeTurn = turns[activeTurnIndex]
   const isCompleted = session?.status === 'completed'
+  const isHR = session?.interviewCategory === 'hr'
+  const categoryMeta =
+    CATEGORY_DISPLAY[session?.interviewCategory] ||
+    (session?.interviewType === 'contextual'
+      ? { label: 'Cross-Questioning', interviewer: 'CareerLaunch Mentor Interviewer' }
+      : CATEGORY_DISPLAY.mixed)
+
+  useEffect(() => {
+    if (!session || isCompleted || session.status === 'paused' || timerPaused) return
+    const id = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1)
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [session, isCompleted, timerPaused])
+
+  // Populate draft text if resuming an interrupted/paused session
+  useEffect(() => {
+    if (activeTurn && !activeTurn.answeredAt && !studentAnswer && activeTurn.studentAnswer) {
+      setStudentAnswer(activeTurn.studentAnswer)
+    }
+    if (activeTurn && !activeTurn.answeredAt && !studentCode && activeTurn.studentCode) {
+      setStudentCode(activeTurn.studentCode)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTurnIndex, activeTurn?.turnIndex])
 
   // Begin interview from Preparation Screen
   const handleBeginInterview = async () => {
@@ -102,6 +169,7 @@ export function ContextualInterviewPage() {
 
     try {
       setIsSubmitting(true)
+      setTurnError(null)
       const res = await submitInterviewAnswer(session.sessionId, {
         studentAnswer: studentAnswer.trim(),
         studentCode: studentCode.trim(),
@@ -116,7 +184,7 @@ export function ContextualInterviewPage() {
       }
     } catch (err) {
       console.error('[ContextualInterviewPage] submitAnswer error:', err)
-      alert(err.message || 'Failed to submit answer. Please try again.')
+      setTurnError(err.message || 'AI evaluation interrupted. Your draft answer is preserved — please retry.')
     } finally {
       setIsSubmitting(false)
     }
@@ -195,12 +263,42 @@ export function ContextualInterviewPage() {
     }
   }
 
-  // Return to source learning conversation
+  // Pause & Save Progress
+  const handlePauseSession = async () => {
+    if (!session || isCompleted) return
+    try {
+      setTimerPaused(true)
+      await pauseInterviewSession(session.sessionId)
+      navigate('/interview-studio?tab=history')
+    } catch {
+      navigate('/interview-studio')
+    }
+  }
+
+  // Retry Interview with same configuration
+  const handleRetryInterview = async () => {
+    if (!session || isRetrying) return
+    try {
+      setIsRetrying(true)
+      const res = await retryInterviewSession(session.sessionId)
+      if (res?.interviewSessionId) {
+        navigate(`/interview-studio/${res.interviewSessionId}`)
+      }
+    } catch (err) {
+      alert(err.message || 'Failed to start interview retry.')
+    } finally {
+      setIsRetrying(false)
+    }
+  }
+
+  // Return to source learning conversation or Interview Studio
   const handleReturnToConversation = () => {
     if (session?.sourceConversationId) {
       navigate(
         `/interview-preparation/${session.roleId || 'frontend-developer'}/assistant/${session.sourceConversationId}`,
       )
+    } else if (session?.interviewType === 'standalone_studio') {
+      navigate('/interview-studio')
     } else {
       navigate('/interview-preparation')
     }
@@ -508,7 +606,7 @@ export function ContextualInterviewPage() {
                 {session.roleTitle}
               </span>
               <span className="cl-interview-header__badge cl-interview-header__badge--contextual">
-                {session.interviewType === 'standalone_studio' ? 'Technical Evaluation Brief' : 'Cross-Questioning Report'}
+                {categoryMeta.label} Report
               </span>
             </div>
           </div>
@@ -531,15 +629,23 @@ export function ContextualInterviewPage() {
                     color: '#24372F',
                   }}
                 >
-                  Technical Evaluation Brief
+                  {categoryMeta.label} Report
                 </h1>
                 <p style={{ margin: '0.25rem 0 0', color: '#63665E', fontSize: '0.9rem' }}>
                   {session.sourceConversationTitle ? (
                     <>Based on conversation: <strong>{session.sourceConversationTitle}</strong></>
                   ) : (
-                    <>Standalone technical evaluation for <strong>{session.roleTitle}</strong> ({session.interviewStyle} style, {session.experienceLevel} level)</>
+                    <>
+                      <strong>{categoryMeta.label}</strong> for <strong>{session.roleTitle}</strong> ·{' '}
+                      {session.specificTopic || session.selectedProject?.title || session.experienceLevel}
+                    </>
                   )}
                 </p>
+                {session.isSimulated && (
+                  <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#964f33', fontWeight: 600 }}>
+                    Simulated Offline Evaluation Mode (GROQ_API_KEY absent)
+                  </p>
+                )}
               </div>
 
               <div style={{ textAlign: 'right' }}>
@@ -551,11 +657,16 @@ export function ContextualInterviewPage() {
             </div>
 
             <p className="cl-interview-report__summary-text">
-              {report.summary || 'Candidate demonstrated working familiarity with the discussed topics.'}
+              {report.summary || 'Interview concluded. Review turn evidence below.'}
             </p>
+            <div style={{ marginTop: '0.75rem', padding: '0.65rem 0.9rem', borderRadius: '8px', background: '#f7f3e8', border: '1px solid #dfd7c7', fontSize: '0.8rem', color: '#5c665f' }}>
+              <strong>Practice Feedback Disclaimer:</strong>{' '}
+              {report.practiceDisclaimer ||
+                'These scores reflect practice evidence from this session for self-improvement and are not official recruiter assessments.'}
+            </div>
           </section>
 
-          {/* 5-Dimensional Breakdown */}
+          {/* Applicable Dimension Breakdown (omits technicalAccuracy on HR!) */}
           <section className="cl-interview-report__dimensions">
             <h3
               style={{
@@ -569,73 +680,25 @@ export function ContextualInterviewPage() {
               }}
             >
               <Award size={16} color="#C66A4A" />
-              <span>Multi-Dimensional Competency Analysis</span>
+              <span>Applicable Rubric Dimensions</span>
             </h3>
 
-            <div className="cl-interview-report__dim-row">
-              <span className="cl-interview-report__dim-label">Technical Accuracy (25%)</span>
-              <div className="cl-interview-report__dim-bar-wrap">
-                <div
-                  className="cl-interview-report__dim-bar-fill"
-                  style={{ width: `${((dims.technicalAccuracy || 3) / 5) * 100}%` }}
-                />
-              </div>
-              <span className="cl-interview-report__dim-score">
-                {(dims.technicalAccuracy || 3).toFixed(1)}/5
-              </span>
-            </div>
-
-            <div className="cl-interview-report__dim-row">
-              <span className="cl-interview-report__dim-label">Conceptual Depth (25%)</span>
-              <div className="cl-interview-report__dim-bar-wrap">
-                <div
-                  className="cl-interview-report__dim-bar-fill"
-                  style={{ width: `${((dims.conceptualUnderstanding || 3) / 5) * 100}%` }}
-                />
-              </div>
-              <span className="cl-interview-report__dim-score">
-                {(dims.conceptualUnderstanding || 3).toFixed(1)}/5
-              </span>
-            </div>
-
-            <div className="cl-interview-report__dim-row">
-              <span className="cl-interview-report__dim-label">Practical Application (20%)</span>
-              <div className="cl-interview-report__dim-bar-wrap">
-                <div
-                  className="cl-interview-report__dim-bar-fill"
-                  style={{ width: `${((dims.practicalApplication || 3) / 5) * 100}%` }}
-                />
-              </div>
-              <span className="cl-interview-report__dim-score">
-                {(dims.practicalApplication || 3).toFixed(1)}/5
-              </span>
-            </div>
-
-            <div className="cl-interview-report__dim-row">
-              <span className="cl-interview-report__dim-label">Problem-Solving & Edge Cases (15%)</span>
-              <div className="cl-interview-report__dim-bar-wrap">
-                <div
-                  className="cl-interview-report__dim-bar-fill"
-                  style={{ width: `${((dims.problemSolving || 3) / 5) * 100}%` }}
-                />
-              </div>
-              <span className="cl-interview-report__dim-score">
-                {(dims.problemSolving || 3).toFixed(1)}/5
-              </span>
-            </div>
-
-            <div className="cl-interview-report__dim-row">
-              <span className="cl-interview-report__dim-label">Communication & Clarity (15%)</span>
-              <div className="cl-interview-report__dim-bar-wrap">
-                <div
-                  className="cl-interview-report__dim-bar-fill"
-                  style={{ width: `${((dims.communication || 3) / 5) * 100}%` }}
-                />
-              </div>
-              <span className="cl-interview-report__dim-score">
-                {(dims.communication || 3).toFixed(1)}/5
-              </span>
-            </div>
+            {Object.entries(dims)
+              .filter(([, val]) => typeof val === 'number' && !Number.isNaN(val))
+              .map(([key, val]) => (
+                <div key={key} className="cl-interview-report__dim-row">
+                  <span className="cl-interview-report__dim-label">
+                    {DIMENSION_LABELS[key] || key}
+                  </span>
+                  <div className="cl-interview-report__dim-bar-wrap">
+                    <div
+                      className="cl-interview-report__dim-bar-fill"
+                      style={{ width: `${(val / 5) * 100}%` }}
+                    />
+                  </div>
+                  <span className="cl-interview-report__dim-score">{val.toFixed(1)}/5</span>
+                </div>
+              ))}
           </section>
 
           {/* Strengths & Knowledge Gaps */}
@@ -759,15 +822,84 @@ export function ContextualInterviewPage() {
             </section>
           )}
 
+          {/* Questions & Answers Evidence Review */}
+          <section className="cl-interview-report__card">
+            <span className="cl-interview-report__card-title" style={{ color: '#24372F' }}>
+              <BookOpen size={16} color="#C66A4A" />
+              <span>Question-by-Question Review &amp; Missing Points</span>
+            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {turns.map((t) => (
+                <div
+                  key={t.turnIndex}
+                  style={{
+                    background: '#FDFCF9',
+                    border: '1px solid #E5DED2',
+                    padding: '0.85rem 1rem',
+                    borderRadius: '8px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
+                    <strong style={{ fontSize: '0.88rem', color: '#24372F' }}>
+                      Q{t.turnIndex + 1} · {t.topicName} ({t.difficulty})
+                    </strong>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'capitalize', color: '#964f33' }}>
+                      {t.isSkipped ? 'Skipped' : `${t.evaluation?.verdict || 'evaluated'}${typeof t.evaluation?.scoreTotal === 'number' ? ` · ${t.evaluation.scoreTotal}%` : ''}`}
+                    </span>
+                  </div>
+                  <p style={{ margin: '0 0 0.45rem', fontSize: '0.9rem', fontWeight: 600 }}>{t.questionText}</p>
+                  {t.studentAnswer && (
+                    <p style={{ margin: '0 0 0.35rem', fontSize: '0.84rem', color: '#4c524a' }}>
+                      <strong>Your Response:</strong> {t.studentAnswer}
+                    </p>
+                  )}
+                  {t.evaluation?.positiveEvidence?.length > 0 && (
+                    <p style={{ margin: '0 0 0.25rem', fontSize: '0.82rem', color: '#20382D' }}>
+                      <strong>Understood:</strong> {t.evaluation.positiveEvidence.join('; ')}
+                    </p>
+                  )}
+                  {t.evaluation?.improvementEvidence?.length > 0 && (
+                    <p style={{ margin: '0 0 0.25rem', fontSize: '0.82rem', color: '#964f33' }}>
+                      <strong>Missing / To Improve:</strong> {t.evaluation.improvementEvidence.join('; ')}
+                    </p>
+                  )}
+                  {t.evaluation?.evaluatorNotes && (
+                    <p style={{ margin: '0', fontSize: '0.81rem', color: '#63665E' }}>
+                      <strong>Feedback:</strong> {t.evaluation.evaluatorNotes}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
           {/* Action Footer */}
-          <div className="cl-interview-report__footer">
+          <div className="cl-interview-report__footer" style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="cl-interview-btn-primary"
+              className="cl-interview-btn-secondary"
               onClick={handleReturnToConversation}
             >
               <ArrowLeft size={14} />
               <span>{session.interviewType === 'standalone_studio' ? 'Return to Interview Studio' : 'Return to Learning Conversation'}</span>
+            </button>
+            {report.recommendedPracticeAction?.skillId && (
+              <Link
+                to={`/practice/${session.roleId}?mode=${encodeURIComponent(report.recommendedPracticeAction.mode || 'quick_practice')}&skillId=${encodeURIComponent(report.recommendedPracticeAction.skillId)}&topicTitle=${encodeURIComponent(report.recommendedPracticeAction.topicTitle || '')}`}
+                className="cl-interview-btn-secondary"
+              >
+                <Sparkles size={14} />
+                <span>Start Suggested Practice</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              className="cl-interview-btn-primary"
+              onClick={handleRetryInterview}
+              disabled={isRetrying}
+            >
+              <RotateCcw size={14} />
+              <span>{isRetrying ? 'Starting Retry...' : 'Retry Interview'}</span>
             </button>
           </div>
         </main>
@@ -798,21 +930,46 @@ export function ContextualInterviewPage() {
               {session.roleTitle}
             </span>
             <span className="cl-interview-header__badge cl-interview-header__badge--contextual">
-              {session.interviewType === 'standalone_studio' ? 'Standalone Interview' : 'Cross-Questioning'}
+              {categoryMeta.label}
             </span>
-            {session.sourceConversationTitle ? (
-              <span className="cl-interview-header__source" title={session.sourceConversationTitle}>
-                {session.sourceConversationTitle}
-              </span>
-            ) : (
-              <span className="cl-interview-header__source">
-                {session.interviewStyle} • {session.experienceLevel}
+            <span className="cl-interview-header__source" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <UserCheck size={13} />
+              <span>{categoryMeta.interviewer}</span>
+            </span>
+            {session.isSimulated && (
+              <span className="cl-interview-header__badge" style={{ background: '#fdf2ec', color: '#964f33' }}>
+                Simulated Offline Mode
               </span>
             )}
           </div>
         </div>
 
-        <div className="cl-interview-header__right">
+        <div className="cl-interview-header__right" style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+          <button
+            type="button"
+            className="cl-interview-btn-secondary"
+            style={{ padding: '0.38rem 0.7rem', fontSize: '0.8rem' }}
+            onClick={() => setTimerPaused((p) => !p)}
+            title="Toggle optional interview timer"
+          >
+            <Clock size={13} />
+            <span>
+              {String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:
+              {String(elapsedSeconds % 60).padStart(2, '0')} / {session.durationMinutes}m
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="cl-interview-btn-secondary"
+            style={{ padding: '0.38rem 0.7rem', fontSize: '0.8rem' }}
+            onClick={handlePauseSession}
+            title="Save and resume this interview later"
+          >
+            <PauseCircle size={13} />
+            <span>Pause &amp; Save</span>
+          </button>
+
           <button
             type="button"
             className="cl-interview-header__conclude-btn"
@@ -942,6 +1099,12 @@ export function ContextualInterviewPage() {
             )}
 
             {/* Answer Composer */}
+            {turnError && (
+              <div style={{ margin: '0.65rem 0', padding: '0.75rem 0.9rem', borderRadius: '8px', background: '#fdf2f0', border: '1px solid #ebc6be', color: '#9c3626', fontSize: '0.86rem' }}>
+                <strong>Session Interrupted &amp; Preserved:</strong> {turnError}
+              </div>
+            )}
+
             <div className="cl-interview-composer">
               <div className="cl-interview-composer__tabs">
                 <button
@@ -952,19 +1115,21 @@ export function ContextualInterviewPage() {
                   onClick={() => setActiveTab('explanation')}
                 >
                   <MessageSquare size={13} style={{ display: 'inline', marginRight: '4px' }} />
-                  <span>Explanation</span>
+                  <span>{isHR ? 'Interview Response' : 'Explanation'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  className={`cl-interview-composer__tab ${
-                    activeTab === 'code' ? 'cl-interview-composer__tab--active' : ''
-                  }`}
-                  onClick={() => setActiveTab('code')}
-                >
-                  <Code size={13} style={{ display: 'inline', marginRight: '4px' }} />
-                  <span>Code Snippet (Optional)</span>
-                </button>
+                {!isHR && (
+                  <button
+                    type="button"
+                    className={`cl-interview-composer__tab ${
+                      activeTab === 'code' ? 'cl-interview-composer__tab--active' : ''
+                    }`}
+                    onClick={() => setActiveTab('code')}
+                  >
+                    <Code size={13} style={{ display: 'inline', marginRight: '4px' }} />
+                    <span>Code Snippet (Optional)</span>
+                  </button>
+                )}
               </div>
 
               {activeTab === 'explanation' ? (

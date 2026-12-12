@@ -32,6 +32,12 @@ const LearningSessionSchema = new Schema(
       type: String,
       default: 'Frontend Developer',
     },
+    journeyId: {
+      type: Schema.Types.ObjectId,
+      ref: 'LearningJourney',
+      default: null,
+      index: true,
+    },
     // Phase 3.3: Concise, human-readable conversation title
     title: {
       type: String,

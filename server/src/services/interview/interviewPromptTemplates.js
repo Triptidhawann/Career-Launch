@@ -148,29 +148,139 @@ RETURN JSON STRICTLY:
 }
 
 /**
- * Builds prompt for generating the initial question in a Standalone Interview Studio session (Type B).
+ * Formats category-specific behavioral rules for interviewer prompts.
  */
-export function buildStandaloneInitialQuestionPrompt({ roleTitle, selectedSkills, targetTopics, interviewStyle, experienceLevel }) {
+function buildCategoryDirective({
+  interviewCategory = 'mixed',
+  specificTopic = null,
+  selectedProject = null,
+  interviewObjective = null,
+  knowledgeProfile = null,
+}) {
+  const edu = knowledgeProfile?.studentIdentity?.education || {}
+  const weak = knowledgeProfile?.demonstratedKnowledge?.weakConcepts || []
+  const strong = knowledgeProfile?.demonstratedKnowledge?.demonstratedStrengths || []
+  const completedLessons = knowledgeProfile?.roadmapExposure?.completedTopics?.slice(0, 6).map((t) => t.topicTitle) || []
+
+  const profileLines = [
+    edu.college || edu.degree
+      ? `Education: ${[edu.degree, edu.branch, edu.college].filter(Boolean).join(', ')}`
+      : 'Student Profile: Early-career / student learner (do NOT assume prior corporate employment).',
+    completedLessons.length > 0 ? `Completed Roadmap Lessons (exposure, not guaranteed mastery): ${completedLessons.join(', ')}` : '',
+    strong.length > 0 ? `Demonstrated Strengths from prior practice: ${strong.join(', ')}` : '',
+    weak.length > 0 ? `Previously Struggled / Weak Concepts to probe carefully: ${weak.join(', ')}` : '',
+    interviewObjective ? `Student Interview Objective: ${interviewObjective}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  if (interviewCategory === 'project_defence') {
+    const p = selectedProject || {}
+    return `${profileLines}
+INTERVIEW CATEGORY: PROJECT DEFENCE INTERVIEW
+ACTUAL SAVED PROJECT TO DEFEND:
+- Title: ${p.title || 'Unspecified Student Project'}
+- Description: ${p.description || 'Not provided'}
+- Tech Stack: ${Array.isArray(p.technologies) && p.technologies.length ? p.technologies.join(', ') : 'Not specified'}
+- Student Contribution: ${p.roleContribution || 'Primary builder'}
+- Challenges Noted: ${p.challenges || 'None noted yet'}
+STRICT PROJECT GROUNDING RULES:
+- Base EVERY question ONLY on the project details above.
+- NEVER invent unmentioned features, microservices, auth schemes, or databases the student did not specify.
+- Probe architecture decisions, data flow, edge cases, scaling bottlenecks, and error handling within their stated stack.`
+  }
+
+  if (interviewCategory === 'hr') {
+    return `${profileLines}
+INTERVIEW CATEGORY: STUDENT-AWARE HR & BEHAVIORAL INTERVIEW
+STRICT HR RULES:
+- Cover motivation, strengths/weaknesses, teamwork, conflict resolution, adaptability, handling failure, and situational judgment.
+- Ground scenarios in college coursework, hackathons, capstone/team projects, or academic deadlines when corporate work history is absent.
+- Do NOT ask coding trivia or algorithmic puzzles. Keep questionType as "behavioral" or "hr_situational".
+- Note: Technical Accuracy is NOT scored in HR interviews; evaluate behavioralQuality, communication, and situational problemSolving.`
+  }
+
+  if (interviewCategory === 'topic_specific') {
+    return `${profileLines}
+INTERVIEW CATEGORY: TOPIC-SPECIFIC DEEP DIVE
+FOCUS TOPIC: ${specificTopic || 'Core Technology'}
+STRICT TOPIC RULES:
+- Keep EVERY question and follow-up tightly focused inside "${specificTopic || 'the selected topic'}".
+- Probe mental models, subtle pitfalls, debugging, and practical use cases before increasing complexity.
+- NEVER introduce unrelated DSA puzzle rounds.`
+  }
+
+  if (interviewCategory === 'skill_technical') {
+    return `${profileLines}
+INTERVIEW CATEGORY: SKILL-BASED TECHNICAL INTERVIEW
+STRICT SKILL RULES:
+- Test the student's actual selected technologies and proficiency level.
+- Adapt smoothly based on demonstrated knowledge vs self-reported familiarity. NEVER inject generic DSA puzzles.`
+  }
+
+  return `${profileLines}
+INTERVIEW CATEGORY: MIXED INTERVIEW (Technical + Project Defence + HR)
+${selectedProject?.title ? `SAVED PROJECT AVAILABLE FOR DEFENCE TURNS: ${selectedProject.title} (${(selectedProject.technologies || []).join(', ')}): ${selectedProject.description || ''}` : ''}
+STRICT MIXED FLOW RULES:
+- Blend practical technical understanding, project/architecture reasoning (strictly from real project context if available), and behavioral clarity naturally across turns.
+- NEVER inject DSA algorithm puzzles.`
+}
+
+/**
+ * Builds prompt for generating the initial question in a Personalized Mock Interview Studio session.
+ */
+export function buildStandaloneInitialQuestionPrompt({
+  roleTitle,
+  selectedSkills,
+  targetTopics,
+  interviewStyle,
+  experienceLevel,
+  interviewCategory = 'mixed',
+  specificTopic = null,
+  selectedProject = null,
+  interviewObjective = null,
+  knowledgeProfile = null,
+  quickContextAnswers = null,
+}) {
+  const categoryBlock = buildCategoryDirective({
+    interviewCategory,
+    specificTopic,
+    selectedProject,
+    interviewObjective,
+    knowledgeProfile,
+  })
+
+  const allowedQTypes =
+    interviewCategory === 'hr'
+      ? 'behavioral | hr_situational'
+      : interviewCategory === 'project_defence'
+        ? 'project_architecture | scenario | conceptual | debugging'
+        : 'conceptual | practical_coding | debugging | scenario | edge_case | project_architecture | behavioral'
+
   const system = `${INTERVIEWER_SYSTEM_PROMPT}
-Task: Create the opening question for a Standalone Technical Interview.`
+Task: Start a personalized, realistic mock interview tailored to this individual student.
+NEVER add a DSA/algorithmic competitive-coding round.
+NEVER use robotic stock phrasing.`
 
   const user = `ROLE: ${roleTitle}
-SKILLS IN SCOPE: ${selectedSkills.map((s) => s.name).join(', ')}
-TARGET TOPICS: ${targetTopics?.length ? targetTopics.join(', ') : 'Core role syllabus'}
+SKILLS IN SCOPE: ${selectedSkills.map((s) => s.name).join(', ') || 'General Software Engineering'}
+TARGET TOPICS: ${targetTopics?.length ? targetTopics.join(', ') : specificTopic || 'Calibrated to student profile'}
 INTERVIEW STYLE: ${interviewStyle}
-CANDIDATE EXPERIENCE LEVEL: ${experienceLevel}
+CALIBRATED EXPERIENCE LEVEL: ${experienceLevel}
+${quickContextAnswers ? `ADDITIONAL CONTEXT FROM STUDENT:\n${JSON.stringify(quickContextAnswers)}\n` : ''}
+${categoryBlock}
 
 INSTRUCTIONS:
-Generate a strong, calibrated opening interview question that sets a technical tone.
-Align with the candidate experience level (${experienceLevel}) and interview style (${interviewStyle}).
-If style is "coding", provide an actual implementation challenge.
-If style is "scenario", provide a concrete real-world engineering problem.
+Generate a thoughtful opening interview question calibrated to the student's actual level (${experienceLevel}).
+- Beginner: clear foundational scenario or core mechanics.
+- Intermediate: real-world practical application and edge cases.
+- Advanced: trade-offs, scalability, internals, or architectural depth.
 
 RETURN JSON STRICTLY:
 {
   "initialQuestion": {
     "questionText": "string",
-    "questionType": "conceptual | practical_coding | debugging | scenario | edge_case",
+    "questionType": "${allowedQTypes}",
     "topicName": "string",
     "skillName": "string",
     "difficulty": "${experienceLevel === 'beginner' ? 'beginner' : experienceLevel === 'advanced' ? 'advanced' : 'intermediate'}",
@@ -194,21 +304,39 @@ export function buildAnswerEvaluationAndNextTurnPrompt({
 }) {
   const previousTurnsSummary = (session.turns || [])
     .filter((t) => t.turnIndex < currentTurn.turnIndex)
-    .slice(-3)
-    .map((t) => `Turn ${t.turnIndex} [${t.topicName}]: Q: "${t.questionText.slice(0, 100)}..." -> Verdict: ${t.evaluation?.verdict || 'evaluated'}`)
+    .slice(-4)
+    .map(
+      (t) =>
+        `Turn ${t.turnIndex + 1} [${t.topicName} | ${t.difficulty}]: "${t.questionText.slice(0, 95)}..." -> Verdict: ${t.evaluation?.verdict || (t.isSkipped ? 'skipped' : 'evaluated')}`,
+    )
     .join('\n')
 
+  const categoryBlock = buildCategoryDirective({
+    interviewCategory: session.interviewCategory || 'mixed',
+    specificTopic: session.specificTopic,
+    selectedProject: session.selectedProject,
+    interviewObjective: session.interviewObjective,
+    knowledgeProfile: session.knowledgeProfileSnapshot,
+  })
+
   const system = `${INTERVIEWER_SYSTEM_PROMPT}
-Task: Rigorously evaluate the candidate's response to the active question, write a natural conversational response, and determine the next adaptive question (or conclude).`
+Task: Evaluate the student's answer rigorously, respond naturally as a human interviewer (NO robotic phrases like "Your answer has been evaluated. Proceeding to the next question."), and adaptively choose the next question or conclude.`
+
+  const isHR = session.interviewCategory === 'hr'
+  const dimInstructions = isHR
+    ? `Evaluate ONLY applicable HR dimensions (1-5): communication, behavioralQuality, problemSolving (set technicalAccuracy, conceptualUnderstanding, practicalApplication, projectUnderstanding to null).`
+    : session.interviewCategory === 'project_defence'
+      ? `Evaluate applicable Project Defence dimensions (1-5): projectUnderstanding, practicalApplication, technicalAccuracy, problemSolving, communication (set behavioralQuality to null).`
+      : `Evaluate applicable technical dimensions (1-5): technicalAccuracy, conceptualUnderstanding, practicalApplication, problemSolving, communication.`
 
   const user = `INTERVIEW CONTEXT:
 Role: ${session.roleTitle}
-Skills: ${session.selectedSkills.map((s) => s.name).join(', ')}
-Interview Style: ${session.interviewStyle}
-Experience Level: ${session.experienceLevel}
-Current Turn: Turn ${currentTurn.turnIndex + 1}
+Skills: ${(session.selectedSkills || []).map((s) => s.name).join(', ')}
+Category: ${session.interviewCategory || 'mixed'}
+Current Difficulty: ${currentTurn.difficulty} | Base Level: ${session.experienceLevel}
 Main Questions Progress: ${session.mainQuestionsCount} of target ${session.targetMainQuestions}
-Is Target Reached: ${isMainQuestionTargetMet}
+Target Reached: ${isMainQuestionTargetMet}
+${categoryBlock}
 
 PREVIOUS TURNS SUMMARY:
 ${previousTurnsSummary || 'None (First question)'}
@@ -217,7 +345,6 @@ ACTIVE QUESTION BEING ANSWERED:
 Question: "${currentTurn.questionText}"
 Topic: ${currentTurn.topicName}
 Type: ${currentTurn.questionType}
-Expected Skill: ${currentTurn.skillName || session.selectedSkills[0]?.name}
 
 CANDIDATE'S SUBMITTED RESPONSE:
 Explanation/Text:
@@ -226,38 +353,30 @@ Explanation/Text:
 Code Submitted:
 """${studentCode || '(No code provided)'}"""
 
-EVALUATION GUIDELINES (Hidden Internal Scoring):
-1. Evaluate along 5 dimensions (1=Deficient, 2=Developing, 3=Competent, 4=Proficient, 5=Exemplary):
-   - technicalAccuracy (25%)
-   - conceptualUnderstanding (25%)
-   - practicalApplication (20%)
-   - problemSolving (15%)
-   - communication (15%)
+EVALUATION RULES:
+1. ${dimInstructions}
 2. Verdict: "correct", "partially_correct", "incorrect", "unclear", or "unable_to_evaluate".
-3. Extract positiveEvidence (quotes/claims done right) and improvementEvidence (omissions, errors).
-4. Identify any specific misconceptions.
-
-CONVERSATIONAL FEEDBACK (Candidate-Facing):
-Write 1-2 natural, authentic sentences acknowledging their response.
-- DO NOT reveal point scores, grades, or percentages.
-- Validate what was sound or provide a subtle conversational transition into the follow-up.
-
-NEXT ACTION DECISION:
-Choose "CONTINUE" or "CONCLUDE".
-If target questions reached and understanding is sufficiently tested, set "CONCLUDE".
-Otherwise "CONTINUE":
-- Decide if next question should be a follow-up ("isFollowUp": true) probing this answer, OR a fresh main question ("isFollowUp": false) transitioning to another skill.
+3. Extract positiveEvidence (what they clearly understood) and improvementEvidence (specific missing points or mistakes).
+4. Adaptive Next Turn Logic:
+   - Weak/Incorrect answer: Ask a supportive diagnostic follow-up ("isFollowUp": true) or step down one difficulty level to reinforce the core idea.
+   - Partially correct: Probe the missing edge case or unstated assumption with a follow-up ("isFollowUp": true).
+   - Strong/Exemplary answer: Acknowledge briefly and either deepen trade-offs or advance difficulty ("beginner" -> "intermediate", "intermediate" -> "advanced").
+   - Candidate skipped: Smooth polite pivot to another sub-topic ("isFollowUp": false).
+   - NEVER expose numeric scores or say "Your answer has been evaluated."
+   - NEVER generate a DSA round.
 
 RETURN JSON STRICTLY:
 {
   "evaluation": {
     "verdict": "correct | partially_correct | incorrect | unclear | unable_to_evaluate",
     "dimensions": {
-      "technicalAccuracy": 1,
-      "conceptualUnderstanding": 1,
-      "practicalApplication": 1,
-      "problemSolving": 1,
-      "communication": 1
+      "technicalAccuracy": ${isHR ? 'null' : '3'},
+      "conceptualUnderstanding": ${isHR ? 'null' : '3'},
+      "practicalApplication": ${isHR ? 'null' : '3'},
+      "problemSolving": 3,
+      "communication": 3,
+      "projectUnderstanding": ${session.interviewCategory === 'project_defence' ? '3' : 'null'},
+      "behavioralQuality": ${isHR ? '4' : 'null'}
     },
     "positiveEvidence": ["string"],
     "improvementEvidence": ["string"],
@@ -268,7 +387,7 @@ RETURN JSON STRICTLY:
   "decision": "CONTINUE | CONCLUDE",
   "nextQuestion": {
     "questionText": "string",
-    "questionType": "conceptual | practical_coding | debugging | scenario | edge_case",
+    "questionType": "${isHR ? 'behavioral' : 'conceptual'}",
     "isFollowUp": false,
     "topicName": "string",
     "skillName": "string",

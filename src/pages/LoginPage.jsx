@@ -73,9 +73,9 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      eyebrow="Student & Admin Access"
+      eyebrow="Account Access"
       title="Welcome back"
-      subtitle="Sign in to continue your personalized interview preparation and opportunity tracking."
+      subtitle="Sign in to continue learning and practising."
       footerPrompt={
         <span>
           Don't have an account yet?{' '}

@@ -1,480 +1,96 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Code,
-  Compass,
-  Copy,
-  Edit2,
-  HelpCircle,
-  Hexagon,
-  Lightbulb,
-  MapPin,
-  Menu,
-  MessageSquare,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Search,
-  Send,
-  Sparkles,
-  Trash2,
-  X,
-  Zap,
-} from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Sparkles } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import {
   createLearningConversation,
   deleteLearningConversation,
+  editLearningMessageStream,
   fetchLearningMessages,
   fetchLearningSession,
+  fetchProfile,
   fetchStudentConversations,
+  initiateLearningSession,
+  regenerateLearningMessageStream,
   renameLearningConversation,
-  sendLearningMessage,
-  startOrGetLearningSession,
+  sendLearningMessageStream,
   startContextualInterview,
+  startLearningFromTopic,
+  startOrGetLearningSession,
+  submitLearningMessageFeedback,
+  updateRoadmapTopicStatus,
 } from '@/lib/api'
+import { AssistantSidebar } from '@/components/learning-assistant/AssistantSidebar'
+import { AssistantTopbar } from '@/components/learning-assistant/AssistantTopbar'
+import { AssistantWelcome } from '@/components/learning-assistant/AssistantWelcome'
+import { ChatMessageList } from '@/components/learning-assistant/ChatMessageList'
+import { ChatComposer } from '@/components/learning-assistant/ChatComposer'
+import { RoadmapDrawer } from '@/components/learning-assistant/RoadmapDrawer'
+import { PostLessonActionsCard } from '@/components/learning-assistant/PostLessonActionsCard'
 import '@/styles/learning-assistant.css'
 
-/**
- * CodeBlock Component with Language Tag & Copy to Clipboard
- */
-function CodeBlock({ code, language = 'javascript' }) {
-  const [copied, setCopied] = useState(false)
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  return (
-    <div className="cl-codeblock">
-      <div className="cl-codeblock__header">
-        <span className="cl-codeblock__lang">{language}</span>
-        <button
-          type="button"
-          className="cl-codeblock__copy"
-          onClick={handleCopy}
-          aria-label="Copy code to clipboard"
-        >
-          {copied ? (
-            <>
-              <Check size={13} color="#879477" />
-              <span>Copied!</span>
-            </>
-          ) : (
-            <>
-              <Copy size={13} />
-              <span>Copy code</span>
-            </>
-          )}
-        </button>
-      </div>
-      <pre className="cl-codeblock__pre">
-        <code>{code}</code>
-      </pre>
-    </div>
-  )
-}
-
-/**
- * Inline text parser for bold, italic, inline code, and links
- */
-function renderInlineStyles(text) {
-  if (!text) return ''
-  const parts = []
-  const tokenRegex = /(\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\))/g
-  let lastIndex = 0
-  let match
-
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(text.substring(lastIndex, match.index))
-    }
-
-    if (match[2]) {
-      parts.push(<strong key={match.index}>{match[2]}</strong>)
-    } else if (match[3]) {
-      parts.push(<em key={match.index}>{match[3]}</em>)
-    } else if (match[4]) {
-      parts.push(<code key={match.index} className="cl-inline-code">{match[4]}</code>)
-    } else if (match[5] && match[6]) {
-      parts.push(
-        <a key={match.index} href={match[6]} target="_blank" rel="noopener noreferrer" className="cl-link">
-          {match[5]}
-        </a>
-      )
-    }
-
-    lastIndex = match.index + match[0].length
-  }
-
-  if (lastIndex < text.length) {
-    parts.push(text.substring(lastIndex))
-  }
-
-  return parts.length > 0 ? parts : text
-}
-
-/**
- * ProseBlock parses markdown text into headings, paragraphs, lists, tables, and blockquotes
- */
-function ProseBlock({ text }) {
-  if (!text) return null
-  const lines = text.split('\n')
-  const elements = []
-  let i = 0
-
-  while (i < lines.length) {
-    const rawLine = lines[i]
-    const trimmed = rawLine.trim()
-
-    if (!trimmed) {
-      i++
-      continue
-    }
-
-    // Markdown Table: | Header | Header | followed by | --- |
-    if (
-      trimmed.startsWith('|') &&
-      trimmed.endsWith('|') &&
-      i + 1 < lines.length &&
-      lines[i + 1].includes('---')
-    ) {
-      const headerLine = trimmed
-      i += 2 // skip header and divider line
-      const bodyRows = []
-      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
-        bodyRows.push(lines[i].trim())
-        i++
-      }
-
-      const parseCells = (row) =>
-        row
-          .slice(1, -1)
-          .split('|')
-          .map((c) => c.trim())
-
-      const headers = parseCells(headerLine)
-      const rows = bodyRows.map(parseCells)
-
-      elements.push(
-        <div key={`table-${i}`} className="cl-table-wrapper">
-          <table className="cl-table">
-            <thead>
-              <tr>
-                {headers.map((h, hIdx) => (
-                  <th key={hIdx}>{renderInlineStyles(h)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, rIdx) => (
-                <tr key={rIdx}>
-                  {r.map((c, cIdx) => (
-                    <td key={cIdx}>{renderInlineStyles(c)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )
-      continue
-    }
-
-    // Headings
-    if (trimmed.startsWith('#### ')) {
-      elements.push(<h4 key={`h4-${i}`} className="cl-h4">{renderInlineStyles(trimmed.slice(5))}</h4>)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('### ')) {
-      elements.push(<h3 key={`h3-${i}`} className="cl-h3">{renderInlineStyles(trimmed.slice(4))}</h3>)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('## ')) {
-      elements.push(<h2 key={`h2-${i}`} className="cl-h2">{renderInlineStyles(trimmed.slice(3))}</h2>)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('# ')) {
-      elements.push(<h1 key={`h1-${i}`} className="cl-h1">{renderInlineStyles(trimmed.slice(2))}</h1>)
-      i++
-      continue
-    }
-
-    // Blockquote
-    if (trimmed.startsWith('> ')) {
-      const quoteLines = []
-      while (i < lines.length && lines[i].trim().startsWith('> ')) {
-        quoteLines.push(lines[i].trim().slice(2))
-        i++
-      }
-      elements.push(
-        <blockquote key={`quote-${i}`} className="cl-blockquote">
-          {quoteLines.map((ql, qIdx) => (
-            <p key={qIdx}>{renderInlineStyles(ql)}</p>
-          ))}
-        </blockquote>
-      )
-      continue
-    }
-
-    // Unordered List (- or *)
-    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      const items = []
-      while (i < lines.length && (lines[i].trim().startsWith('- ') || lines[i].trim().startsWith('* '))) {
-        items.push(lines[i].trim().slice(2))
-        i++
-      }
-      elements.push(
-        <ul key={`ul-${i}`} className="cl-ul">
-          {items.map((it, itIdx) => (
-            <li key={itIdx}>{renderInlineStyles(it)}</li>
-          ))}
-        </ul>
-      )
-      continue
-    }
-
-    // Ordered List (1. )
-    const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/)
-    if (numMatch) {
-      const items = []
-      while (i < lines.length) {
-        const m = lines[i].trim().match(/^(\d+)\.\s+(.*)/)
-        if (!m) break
-        items.push({ num: m[1], text: m[2] })
-        i++
-      }
-      elements.push(
-        <ol key={`ol-${i}`} className="cl-ol">
-          {items.map((it, itIdx) => (
-            <li key={itIdx}>
-              <span className="cl-ol__num">{it.num}.</span>
-              <span>{renderInlineStyles(it.text)}</span>
-            </li>
-          ))}
-        </ol>
-      )
-      continue
-    }
-
-    // Standard Paragraph
-    elements.push(
-      <p key={`p-${i}`} className="cl-p">
-        {renderInlineStyles(rawLine)}
-      </p>
-    )
-    i++
-  }
-
-  return <>{elements}</>
-}
-
-/**
- * FormattedMarkdown Component
- */
-function FormattedMarkdown({ content }) {
-  if (!content) return null
-
-  const parts = []
-  const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g
-  let lastIndex = 0
-  let match
-
-  while ((match = codeBlockRegex.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push({
-        type: 'text',
-        content: content.substring(lastIndex, match.index),
-      })
-    }
-    parts.push({
-      type: 'code',
-      language: match[1] || 'javascript',
-      code: match[2].trim(),
-    })
-    lastIndex = match.index + match[0].length
-  }
-
-  if (lastIndex < content.length) {
-    parts.push({
-      type: 'text',
-      content: content.substring(lastIndex),
-    })
-  }
-
-  return (
-    <div className="cl-markdown">
-      {parts.map((p, idx) => {
-        if (p.type === 'code') {
-          return <CodeBlock key={idx} code={p.code} language={p.language} />
-        }
-        return <ProseBlock key={idx} text={p.content} />
-      })}
-    </div>
-  )
-}
-
-/**
- * Editorial Learning Roadmap Guide (Clean document layout, no nested cards)
- */
-function RoadmapGuide({ roadmap, expandedMilestones, toggleMilestone, onTeachTopic }) {
-  if (!roadmap || !Array.isArray(roadmap.milestones) || roadmap.milestones.length === 0) {
-    return null
-  }
-
-  return (
-    <section className="cl-roadmap-guide" aria-label="Learning Roadmap">
-      <div className="cl-roadmap-guide__header">
-        <div className="cl-roadmap-guide__badge">
-          <MapPin size={13} />
-          <span>Curriculum Guide</span>
-          {roadmap.estimatedWeeks && (
-            <>
-              <span className="cl-roadmap-guide__dot">•</span>
-              <span>{roadmap.estimatedWeeks} Weeks Track</span>
-            </>
-          )}
-        </div>
-        <h3 className="cl-roadmap-guide__title">{roadmap.title}</h3>
-        {roadmap.objective && (
-          <p className="cl-roadmap-guide__intro">{roadmap.objective}</p>
-        )}
-      </div>
-
-      <div className="cl-roadmap-guide__milestones">
-        {roadmap.milestones.map((milestone, mIdx) => {
-          const isExpanded = expandedMilestones.has(mIdx)
-          const numStr = String(mIdx + 1).padStart(2, '0')
-
-          return (
-            <div
-              key={milestone.milestoneId || mIdx}
-              className={`cl-milestone ${isExpanded ? 'cl-milestone--expanded' : ''}`}
-            >
-              <button
-                type="button"
-                className="cl-milestone__header"
-                onClick={() => toggleMilestone(mIdx)}
-                aria-expanded={isExpanded}
-              >
-                <div className="cl-milestone__header-left">
-                  <span className="cl-milestone__num">{numStr}</span>
-                  <div className="cl-milestone__title-block">
-                    <h4 className="cl-milestone__title">{milestone.title}</h4>
-                    <span className="cl-milestone__meta">
-                      {milestone.topics?.length ? `${milestone.topics.length} topics` : ''}
-                      {milestone.estimatedHours ? ` • ~${milestone.estimatedHours} hrs` : ''}
-                    </span>
-                  </div>
-                </div>
-                <div className="cl-milestone__header-right">
-                  <span className="cl-milestone__toggle-icon">
-                    {isExpanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
-                  </span>
-                </div>
-              </button>
-
-              {isExpanded && (
-                <div className="cl-milestone__body">
-                  {Array.isArray(milestone.topics) && milestone.topics.length > 0 && (
-                    <div className="cl-milestone__topics">
-                      {milestone.topics.map((topic, tIdx) => (
-                        <div key={topic.topicId || tIdx} className="cl-topic-row">
-                          <div className="cl-topic-row__info">
-                            <h5 className="cl-topic-row__title">{topic.title}</h5>
-                            <p className="cl-topic-row__desc">{topic.description}</p>
-
-                            {Array.isArray(topic.subtopics) && topic.subtopics.length > 0 && (
-                              <div className="cl-topic-row__subtopics">
-                                <span className="cl-topic-row__label">Covers:</span>
-                                <span>{topic.subtopics.join(', ')}</span>
-                              </div>
-                            )}
-
-                            {Array.isArray(topic.interviewCheckpoints) && topic.interviewCheckpoints.length > 0 && (
-                              <div className="cl-topic-row__interview">
-                                <span className="cl-topic-row__label cl-topic-row__label--interview">
-                                  Interview focus:
-                                </span>
-                                <span>{topic.interviewCheckpoints.join(' • ')}</span>
-                              </div>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            className="cl-topic-row__teach-btn"
-                            onClick={() => onTeachTopic(topic.title)}
-                            title={`Teach ${topic.title}`}
-                          >
-                            <span>Teach this</span>
-                            <ArrowRight size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {milestone.practicalExercise && (
-                    <div className="cl-milestone__exercise">
-                      <div className="cl-milestone__exercise-tag">Hands-on Challenge</div>
-                      <p className="cl-milestone__exercise-text">{milestone.practicalExercise}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )
-        })}
-      </div>
-    </section>
-  )
-}
-
 export function LearningAssistantPage() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
   const { roleId = 'frontend-developer', sessionId: routeSessionId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
 
-  // Sidebar State (Desktop Collapsible + Mobile Drawer)
+  // Student profile (real backend profile data)
+  const [profile, setProfile] = useState(null)
+
+  // Sidebar & drawer state
   const [conversations, setConversations] = useState([])
   const [loadingConversations, setLoadingConversations] = useState(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [editingSessionId, setEditingSessionId] = useState(null)
-  const [editingTitleText, setEditingTitleText] = useState('')
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
 
-  // Active Conversation State
+  // Active conversation & workspace mode state
   const [session, setSession] = useState(null)
   const [messages, setMessages] = useState([])
+  const [learningMode, setLearningMode] = useState('learn')
   const [inputContent, setInputContent] = useState('')
   const [loadingSession, setLoadingSession] = useState(true)
   const [sending, setSending] = useState(false)
+  const [streamStatus, setStreamStatus] = useState(null)
+  const [streamingMessageId, setStreamingMessageId] = useState(null)
   const [errorMessage, setErrorMessage] = useState(null)
-  const [expandedMilestones, setExpandedMilestones] = useState(new Set([0, 1]))
+  const [expandedMilestones, setExpandedMilestones] = useState(() => new Set([0, 1]))
   const [isStartingInterview, setIsStartingInterview] = useState(false)
+  const [roadmapDrawerOpen, setRoadmapDrawerOpen] = useState(false)
+  const [initiatingMentor, setInitiatingMentor] = useState(false)
+  const [busyDrawerTopicId, setBusyDrawerTopicId] = useState(null)
+  const [completedLessonBanner, setCompletedLessonBanner] = useState(null)
 
-  const threadEndRef = useRef(null)
-  const textareaRef = useRef(null)
-  const renameInputRef = useRef(null)
+  // Stable day boundary for sidebar date grouping
+  const [todayStartMs] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  })
+
+  const heroTextareaRef = useRef(null)
+  const dockedTextareaRef = useRef(null)
   const isSendingRef = useRef(false)
-  const lastFailedPromptRef = useRef(null)
+  const streamAbortRef = useRef(null)
+  const lastFailedActionRef = useRef(null)
+  const initiatedSessionsRef = useRef(new Set())
 
-  const scrollToBottom = (behavior = 'smooth') => {
-    threadEndRef.current?.scrollIntoView({ behavior })
-  }
+  // Fetch student profile once for personalized greeting & profile footer
+  useEffect(() => {
+    let active = true
+    fetchProfile()
+      .then((res) => {
+        if (active && res?.profile) {
+          setProfile(res.profile)
+        }
+      })
+      .catch(() => {
+        // Profile is optional enhancement for greeting
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Load conversation list for the sidebar
   const loadConversations = useCallback(async () => {
@@ -495,17 +111,20 @@ export function LearningAssistantPage() {
     loadConversations()
   }, [loadConversations])
 
-  // Date grouping for sidebar: Today, Yesterday, Previous 7 Days, Older
+  // Group conversations by date: Today, Yesterday, Previous 7 Days, Older
   const groupedConversations = useMemo(() => {
-    const now = new Date()
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-    const startOfYesterday = startOfToday - 86400000
-    const startOf7DaysAgo = startOfToday - 7 * 86400000
+    const startOfYesterday = todayStartMs - 86400000
+    const startOf7DaysAgo = todayStartMs - 7 * 86400000
 
     const query = searchQuery.trim().toLowerCase()
     const filtered = conversations.filter((c) => {
       if (!query) return true
-      return (c.title || '').toLowerCase().includes(query)
+      const titleMatch = (c.title || '').toLowerCase().includes(query)
+      const roleMatch = (c.roleTitle || '').toLowerCase().includes(query)
+      const skillMatch = Array.isArray(c.selectedSkills)
+        ? c.selectedSkills.some((s) => (s.name || '').toLowerCase().includes(query))
+        : false
+      return titleMatch || roleMatch || skillMatch
     })
 
     const groups = {
@@ -517,7 +136,7 @@ export function LearningAssistantPage() {
 
     filtered.forEach((c) => {
       const time = new Date(c.lastActivityAt || c.updatedAt || c.createdAt).getTime()
-      if (time >= startOfToday) {
+      if (time >= todayStartMs) {
         groups.today.push(c)
       } else if (time >= startOfYesterday) {
         groups.yesterday.push(c)
@@ -529,9 +148,9 @@ export function LearningAssistantPage() {
     })
 
     return groups
-  }, [conversations, searchQuery])
+  }, [conversations, searchQuery, todayStartMs])
 
-  // Load active session and messages
+  // Load active session and persisted messages
   useEffect(() => {
     let isMounted = true
 
@@ -542,7 +161,6 @@ export function LearningAssistantPage() {
 
         let activeSessionId = routeSessionId
 
-        // If no sessionId in URL, create a fresh conversation
         if (!activeSessionId) {
           const createRes = await createLearningConversation(roleId)
           if (createRes?.conversation?.sessionId) {
@@ -612,7 +230,6 @@ export function LearningAssistantPage() {
       } finally {
         if (isMounted) {
           setLoadingSession(false)
-          setTimeout(() => scrollToBottom('auto'), 200)
         }
       }
     }
@@ -624,19 +241,69 @@ export function LearningAssistantPage() {
     }
   }, [roleId, routeSessionId, navigate])
 
-  // Focus rename input when editing starts
+  // Abort active SSE stream on unmount
   useEffect(() => {
-    if (editingSessionId && renameInputRef.current) {
-      renameInputRef.current.focus()
-      renameInputRef.current.select()
+    return () => {
+      streamAbortRef.current?.abort()
     }
-  }, [editingSessionId])
+  }, [])
 
-  // Start fresh conversation
+  const updateSidebarOnReply = useCallback(
+    (sessionId, conversationTitle, messageDelta = 2) => {
+      setSession((prev) => {
+        if (!prev) return null
+        const updatedTitle =
+          !prev.title || prev.title === 'New Chat'
+            ? conversationTitle || prev.title
+            : prev.title
+        return { ...prev, title: updatedTitle }
+      })
+
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.sessionId === sessionId)
+        if (!exists && session) {
+          return [
+            {
+              sessionId,
+              title: conversationTitle || 'New Chat',
+              lastActivityAt: new Date().toISOString(),
+              messageCount: messageDelta,
+              roleId,
+            },
+            ...prev,
+          ]
+        }
+        return prev.map((c) => {
+          if (c.sessionId !== sessionId) return c
+          const updatedTitle =
+            !c.title || c.title === 'New Chat'
+              ? conversationTitle || c.title
+              : c.title
+          return {
+            ...c,
+            title: updatedTitle,
+            lastActivityAt: new Date().toISOString(),
+            messageCount: Math.max(0, (c.messageCount || 0) + messageDelta),
+          }
+        })
+      })
+    },
+    [roleId, session],
+  )
+
+  const handleStopGeneration = useCallback(() => {
+    streamAbortRef.current?.abort()
+    streamAbortRef.current = null
+    setSending(false)
+    setStreamStatus(null)
+    setStreamingMessageId(null)
+    isSendingRef.current = false
+  }, [])
+
   const handleNewChat = async () => {
+    if (sending) handleStopGeneration()
     try {
       setErrorMessage(null)
-      setSending(false)
       const res = await createLearningConversation(roleId)
       if (res?.conversation?.sessionId) {
         const newConv = res.conversation
@@ -652,60 +319,45 @@ export function LearningAssistantPage() {
     }
   }
 
-  // Switch conversation
   const handleSelectConversation = (targetSessionId) => {
+    if (sending) handleStopGeneration()
     if (targetSessionId === session?.sessionId) {
       setMobileDrawerOpen(false)
       return
     }
     setMessages([])
     setSession(null)
+    setErrorMessage(null)
     setMobileDrawerOpen(false)
     navigate(`/interview-preparation/${roleId}/assistant/${targetSessionId}`)
   }
 
-  // Rename conversation
-  const handleStartRename = (e, conv) => {
-    e.stopPropagation()
-    setEditingSessionId(conv.sessionId)
-    setEditingTitleText(conv.title || 'Untitled Chat')
-    setConfirmDeleteId(null)
-  }
-
-  const handleSaveRename = async (sessionId) => {
-    const trimmed = editingTitleText.trim()
-    if (!trimmed) {
-      setEditingSessionId(null)
-      return
-    }
+  const handleRenameConversation = async (sessionId, newTitle) => {
     try {
-      await renameLearningConversation(sessionId, trimmed)
+      await renameLearningConversation(sessionId, newTitle)
       setConversations((prev) =>
-        prev.map((c) => (c.sessionId === sessionId ? { ...c, title: trimmed } : c)),
+        prev.map((c) => (c.sessionId === sessionId ? { ...c, title: newTitle } : c)),
       )
       if (session?.sessionId === sessionId) {
-        setSession((prev) => (prev ? { ...prev, title: trimmed } : null))
+        setSession((prev) => (prev ? { ...prev, title: newTitle } : null))
       }
     } catch (err) {
       console.error('Failed to rename conversation:', err)
-    } finally {
-      setEditingSessionId(null)
+      setErrorMessage(err.message || 'Failed to rename conversation.')
     }
   }
 
-  // Soft delete conversation
   const handleDeleteConversation = async (sessionId) => {
     try {
       await deleteLearningConversation(sessionId)
-      setConversations((prev) => prev.filter((c) => c.sessionId !== sessionId))
-      setConfirmDeleteId(null)
+      const remaining = conversations.filter((c) => c.sessionId !== sessionId)
+      setConversations(remaining)
 
       if (session?.sessionId === sessionId) {
-        const remaining = conversations.filter((c) => c.sessionId !== sessionId)
         if (remaining.length > 0) {
           navigate(`/interview-preparation/${roleId}/assistant/${remaining[0].sessionId}`)
         } else {
-          handleNewChat()
+          await handleNewChat()
         }
       }
     } catch (err) {
@@ -714,12 +366,11 @@ export function LearningAssistantPage() {
     }
   }
 
-  // Start Phase 3.4 Contextual Cross-Questioning Interview from active chat
   const handleStartCrossQuestioning = async () => {
-    const activeConversationId = session?.sessionId || session?._id || sessionIdParam
+    const activeConversationId = session?.sessionId || session?._id || routeSessionId
     if (isStartingInterview) return
     if (!activeConversationId || messages.length === 0) {
-      alert('Please have a short conversation with your mentor before starting cross-questioning!')
+      setErrorMessage('Have a short conversation with your mentor before starting Cross-Questioning.')
       return
     }
 
@@ -738,249 +389,508 @@ export function LearningAssistantPage() {
       }
     } catch (err) {
       console.error('[LearningAssistantPage] handleStartCrossQuestioning error:', err)
-      alert(err.message || 'Failed to start interview from this conversation.')
+      setErrorMessage(err.message || 'Failed to start cross-questioning interview.')
     } finally {
       setIsStartingInterview(false)
     }
   }
 
-  // Send message
-  const handleSendMessage = async (textToSend) => {
+  const handleSendMessage = async (textToSend, overrideMode = null) => {
     if (isSendingRef.current) return
-    const content = (textToSend || inputContent).trim()
+    const content = (typeof textToSend === 'string' ? textToSend : inputContent).trim()
+    const activeMode = overrideMode || learningMode
     if (!content || sending || !session?.sessionId) return
 
     isSendingRef.current = true
     setInputContent('')
     setErrorMessage(null)
     setSending(true)
+    setStreamStatus('reasoning')
 
-    // Check if the last message in state is already an unreplied user message with this exact content
+    const abortController = new AbortController()
+    streamAbortRef.current = abortController
+
     const lastMsgInState = messages[messages.length - 1]
-    const isRetryOfLast = lastMsgInState && lastMsgInState.role === 'user' && lastMsgInState.content?.trim() === content
+    const isRetryOfLast =
+      lastMsgInState &&
+      lastMsgInState.role === 'user' &&
+      lastMsgInState.content?.trim() === content
+
+    const tempUserId = isRetryOfLast ? lastMsgInState.id : `temp-${Date.now()}`
+    const tempStreamId = `stream-${Date.now()}`
 
     const tempUserMsg = isRetryOfLast
       ? lastMsgInState
       : {
-          id: `temp-${Date.now()}`,
+          id: tempUserId,
           role: 'user',
           content,
           type: 'text',
           createdAt: new Date().toISOString(),
         }
 
-    if (!isRetryOfLast) {
-      setMessages((prev) => [...prev, tempUserMsg])
+    const tempAssistantMsg = {
+      id: tempStreamId,
+      role: 'assistant',
+      content: '',
+      type: 'text',
+      structuredData: null,
+      suggestedActions: [],
+      createdAt: new Date().toISOString(),
     }
-    setTimeout(() => scrollToBottom(), 100)
+
+    setStreamingMessageId(tempStreamId)
+    setMessages((prev) => {
+      const base = isRetryOfLast ? prev : [...prev, tempUserMsg]
+      return [...base, tempAssistantMsg]
+    })
 
     try {
-      const res = await sendLearningMessage(session.sessionId, content)
+      let persistedUserId = tempUserId
+      let finalTitle = null
 
-      if (res?.assistantMessage) {
-        lastFailedPromptRef.current = null
-        setMessages((prev) => {
-          const filtered = prev.filter((m) => m.id !== tempUserMsg.id && m.id !== res.userMessage?.id)
-          return [
-            ...filtered,
-            res.userMessage || tempUserMsg,
-            res.assistantMessage,
-          ]
-        })
-
-        // Update sidebar title: only adopt the new AI-generated title when the conversation
-        // is still showing the generic "New Chat" placeholder. Once a meaningful title has been
-        // set (either auto-generated on the first message or manually renamed by the student),
-        // it is PERMANENTLY preserved — follow-up messages, topic switches, roadmap interactions,
-        // and interview questions within the same session never overwrite it.
-        if (res.conversationTitle) {
-          setSession((prev) => {
-            if (!prev) return null
-            const updatedTitle = !prev.title || prev.title === 'New Chat'
-              ? res.conversationTitle
-              : prev.title
-            return { ...prev, title: updatedTitle }
-          })
-          setConversations((prev) => {
-            const exists = prev.some((c) => c.sessionId === session.sessionId)
-            if (!exists && session) {
-              return [
-                {
-                  sessionId: session.sessionId,
-                  title: res.conversationTitle,
-                  lastActivityAt: new Date().toISOString(),
-                  messageCount: 2,
-                  roleId,
-                },
-                ...prev,
-              ]
-            }
-            return prev.map((c) => {
-              if (c.sessionId !== session.sessionId) return c
-              // Only overwrite the title when it is still the generic placeholder
-              const updatedTitle = !c.title || c.title === 'New Chat'
-                ? res.conversationTitle
-                : c.title
-              return {
-                ...c,
-                title: updatedTitle,
-                lastActivityAt: new Date().toISOString(),
-                messageCount: (c.messageCount || 0) + 2,
-              }
+      await sendLearningMessageStream(session.sessionId, {
+        content,
+        learningMode: activeMode,
+        signal: abortController.signal,
+        onMeta: (meta) => {
+          if (meta?.userMessage?.id) {
+            persistedUserId = meta.userMessage.id
+            setMessages((prev) =>
+              prev.map((m) => (m.id === tempUserId ? meta.userMessage : m)),
+            )
+          }
+          if (meta?.conversationTitle) {
+            finalTitle = meta.conversationTitle
+          }
+        },
+        onStatus: ({ phase }) => {
+          setStreamStatus(phase || 'writing')
+        },
+        onDelta: ({ text }) => {
+          if (!text) return
+          setStreamStatus('writing')
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempStreamId ? { ...m, content: (m.content || '') + text } : m,
+            ),
+          )
+        },
+        onDone: (done) => {
+          lastFailedActionRef.current = null
+          if (done?.assistantMessage) {
+            setMessages((prev) => {
+              const withoutTemps = prev.filter(
+                (m) => m.id !== tempStreamId && m.id !== tempUserId && m.id !== persistedUserId,
+              )
+              return [...withoutTemps, done.userMessage || tempUserMsg, done.assistantMessage]
             })
-          })
-        }
-      }
+          }
+          updateSidebarOnReply(session.sessionId, done?.conversationTitle || finalTitle, 2)
+        },
+      })
     } catch (err) {
-      console.error('[LearningAssistant] send message error:', err)
-      lastFailedPromptRef.current = content
-      setErrorMessage(
-        err.message || 'The learning assistant is temporarily unavailable. Please try again.',
-      )
+      if (err.name === 'AbortError') {
+        // Keep whatever partial response streamed before Stop was clicked
+        setMessages((prev) =>
+          prev.filter((m) => !(m.id === tempStreamId && !(m.content || '').trim())),
+        )
+      } else {
+        console.error('[LearningAssistant] send message error:', err)
+        lastFailedActionRef.current = () => handleSendMessage(content, activeMode)
+        setMessages((prev) => prev.filter((m) => m.id !== tempStreamId))
+        setErrorMessage(
+          err.message || 'The learning assistant is temporarily unavailable. Please try again.',
+        )
+      }
     } finally {
+      streamAbortRef.current = null
       setSending(false)
+      setStreamStatus(null)
+      setStreamingMessageId(null)
       isSendingRef.current = false
-      setTimeout(() => scrollToBottom(), 200)
     }
   }
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSendMessage()
+  const handleRegenerateMessage = async (targetAssistantId) => {
+    if (isSendingRef.current || !session?.sessionId) return
+    const targetIdx = messages.findIndex((m) => m.id === targetAssistantId)
+    if (targetIdx === -1) return
+
+    let userIdx = -1
+    for (let i = targetIdx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        userIdx = i
+        break
+      }
+    }
+    if (userIdx === -1) return
+
+    const previousMessages = messages
+    const preservedPrefix = messages.slice(0, userIdx + 1)
+    const tempStreamId = `stream-regen-${Date.now()}`
+
+    isSendingRef.current = true
+    setErrorMessage(null)
+    setSending(true)
+    setStreamStatus('reasoning')
+    setStreamingMessageId(tempStreamId)
+
+    const abortController = new AbortController()
+    streamAbortRef.current = abortController
+
+    setMessages([
+      ...preservedPrefix,
+      {
+        id: tempStreamId,
+        role: 'assistant',
+        content: '',
+        type: 'text',
+        structuredData: null,
+        suggestedActions: [],
+        createdAt: new Date().toISOString(),
+      },
+    ])
+
+    try {
+      await regenerateLearningMessageStream(session.sessionId, targetAssistantId, {
+        learningMode,
+        signal: abortController.signal,
+        onStatus: ({ phase }) => setStreamStatus(phase || 'writing'),
+        onDelta: ({ text }) => {
+          if (!text) return
+          setStreamStatus('writing')
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempStreamId ? { ...m, content: (m.content || '') + text } : m,
+            ),
+          )
+        },
+        onDone: (done) => {
+          lastFailedActionRef.current = null
+          if (done?.assistantMessage) {
+            setMessages([...preservedPrefix, done.assistantMessage])
+          }
+          updateSidebarOnReply(session.sessionId, done?.conversationTitle, 0)
+        },
+      })
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        setMessages((prev) =>
+          prev.filter((m) => !(m.id === tempStreamId && !(m.content || '').trim())),
+        )
+      } else {
+        console.error('[LearningAssistant] regenerate error:', err)
+        setMessages(previousMessages)
+        lastFailedActionRef.current = () => handleRegenerateMessage(targetAssistantId)
+        setErrorMessage(err.message || 'Failed to regenerate response. Please try again.')
+      }
+    } finally {
+      streamAbortRef.current = null
+      setSending(false)
+      setStreamStatus(null)
+      setStreamingMessageId(null)
+      isSendingRef.current = false
+    }
+  }
+
+  const handleEditAndResubmit = async (userMessageId, newContent) => {
+    if (isSendingRef.current || !session?.sessionId) return
+    const targetIdx = messages.findIndex((m) => m.id === userMessageId)
+    if (targetIdx === -1) return
+
+    const previousMessages = messages
+    const updatedUserMsg = { ...messages[targetIdx], content: newContent }
+    const preservedPrefix = [...messages.slice(0, targetIdx), updatedUserMsg]
+    const tempStreamId = `stream-edit-${Date.now()}`
+
+    isSendingRef.current = true
+    setErrorMessage(null)
+    setSending(true)
+    setStreamStatus('reasoning')
+    setStreamingMessageId(tempStreamId)
+
+    const abortController = new AbortController()
+    streamAbortRef.current = abortController
+
+    setMessages([
+      ...preservedPrefix,
+      {
+        id: tempStreamId,
+        role: 'assistant',
+        content: '',
+        type: 'text',
+        structuredData: null,
+        suggestedActions: [],
+        createdAt: new Date().toISOString(),
+      },
+    ])
+
+    try {
+      await editLearningMessageStream(session.sessionId, userMessageId, {
+        content: newContent,
+        learningMode,
+        signal: abortController.signal,
+        onStatus: ({ phase }) => setStreamStatus(phase || 'writing'),
+        onDelta: ({ text }) => {
+          if (!text) return
+          setStreamStatus('writing')
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempStreamId ? { ...m, content: (m.content || '') + text } : m,
+            ),
+          )
+        },
+        onDone: (done) => {
+          lastFailedActionRef.current = null
+          if (done?.assistantMessage) {
+            setMessages([
+              ...messages.slice(0, targetIdx),
+              done.userMessage || updatedUserMsg,
+              done.assistantMessage,
+            ])
+          }
+          updateSidebarOnReply(session.sessionId, done?.conversationTitle, 0)
+        },
+      })
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        setMessages((prev) =>
+          prev.filter((m) => !(m.id === tempStreamId && !(m.content || '').trim())),
+        )
+      } else {
+        console.error('[LearningAssistant] edit resubmit error:', err)
+        setMessages(previousMessages)
+        lastFailedActionRef.current = () => handleEditAndResubmit(userMessageId, newContent)
+        setErrorMessage(err.message || 'Failed to update and resubmit message.')
+      }
+    } finally {
+      streamAbortRef.current = null
+      setSending(false)
+      setStreamStatus(null)
+      setStreamingMessageId(null)
+      isSendingRef.current = false
+    }
+  }
+
+  const handleFeedbackMessage = async (messageId, feedbackValue) => {
+    if (!session?.sessionId) return
+    // Optimistically update UI state
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== messageId) return m
+        const nextStructured = { ...(m.structuredData || {}) }
+        if (feedbackValue === null) delete nextStructured.feedback
+        else nextStructured.feedback = feedbackValue
+        return { ...m, structuredData: nextStructured }
+      }),
+    )
+
+    try {
+      await submitLearningMessageFeedback(session.sessionId, messageId, feedbackValue)
+    } catch (err) {
+      console.warn('[LearningAssistant] Feedback save failed:', err)
+    }
+  }
+
+  const handleCopyMessage = async (msg) => {
+    if (!msg?.content) return
+    try {
+      await navigator.clipboard.writeText(msg.content)
+    } catch {
+      // Ignore if clipboard API blocked
+    }
+  }
+
+  const handleRetryError = () => {
+    const retryFn = lastFailedActionRef.current
+    setErrorMessage(null)
+    if (!session?.sessionId) {
+      handleNewChat()
+    } else if (retryFn) {
+      retryFn()
     }
   }
 
   const toggleMilestone = (idx) => {
     setExpandedMilestones((prev) => {
       const next = new Set(prev)
-      if (next.has(idx)) {
-        next.delete(idx)
-      } else {
-        next.add(idx)
-      }
+      if (next.has(idx)) next.delete(idx)
+      else next.add(idx)
       return next
     })
   }
 
-  const userInitials = user?.displayName
-    ? user.displayName
-        .split(' ')
-        .map((p) => p[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2)
-    : user?.email?.[0]?.toUpperCase() || 'ST'
+  const handleSignOut = async () => {
+    try {
+      await signOut()
+      navigate('/login')
+    } catch (err) {
+      console.error('Sign out failed:', err)
+    }
+  }
 
-  const hasMessages = messages.length > 0
+  const userDisplayName =
+    profile?.fullName || user?.displayName || user?.email?.split('@')[0] || 'Student'
+  const userInitials = userDisplayName
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2) || 'ST'
+
+  const studentDegreeLine = [profile?.degree, profile?.branch].filter(Boolean).join(' • ')
   const activeSkills = session?.selectedSkills || []
+  const roleTitle = session?.roleTitle || 'Frontend Developer'
+  const hasMessages = messages.length > 0
+  const personalization = session?.personalizationSummary || null
+  const activeRoadmap = personalization?.activeRoadmap || null
+  const primaryOnboarded =
+    personalization?.onboardedSkills?.find(
+      (o) =>
+        o.skillName?.toLowerCase() ===
+        (session?.currentLearningContext?.activeSkill || activeRoadmap?.skillName || '').toLowerCase(),
+    ) ||
+    personalization?.onboardedSkills?.[0] ||
+    null
 
-  // Helper to render conversation items in the sidebar
-  const renderConversationItem = (conv) => {
-    const isActive = session?.sessionId === conv.sessionId
-    const isEditing = editingSessionId === conv.sessionId
-    const isConfirmingDelete = confirmDeleteId === conv.sessionId
+  const runSessionInitiation = useCallback(
+    async (targetSessionId) => {
+      if (!targetSessionId) return
+      try {
+        setInitiatingMentor(true)
+        setErrorMessage(null)
+        const initRes = await initiateLearningSession(targetSessionId)
+        if (initRes?.message) {
+          setMessages((prev) =>
+            prev.some((m) => m.id === initRes.message.id) ? prev : [...prev, initRes.message],
+          )
+        }
+        const sessRes = await fetchLearningSession(targetSessionId)
+        if (sessRes?.session) {
+          setSession(sessRes.session)
+        }
+        loadConversations()
+      } catch (err) {
+        console.error('[LearningAssistant] initiate error:', err)
+        setErrorMessage(err.message || 'AI Mentor failed to start this personalized lesson.')
+        lastFailedActionRef.current = () => runSessionInitiation(targetSessionId)
+      } finally {
+        setInitiatingMentor(false)
+      }
+    },
+    [loadConversations],
+  )
 
-    return (
-      <div
-        key={conv.sessionId}
-        className={`cl-sidebar-item ${isActive ? 'cl-sidebar-item--active' : ''}`}
-        onClick={() => !isEditing && handleSelectConversation(conv.sessionId)}
-        role="button"
-        tabIndex={0}
-      >
-        <MessageSquare size={14} className="cl-sidebar-item__icon" />
-
-        {isEditing ? (
-          <div className="cl-sidebar-item__edit" onClick={(e) => e.stopPropagation()}>
-            <input
-              ref={renameInputRef}
-              type="text"
-              className="cl-sidebar-item__edit-input"
-              value={editingTitleText}
-              onChange={(e) => setEditingTitleText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSaveRename(conv.sessionId)
-                if (e.key === 'Escape') setEditingSessionId(null)
-              }}
-              maxLength={100}
-            />
-            <button
-              type="button"
-              className="cl-sidebar-item__edit-btn"
-              onClick={() => handleSaveRename(conv.sessionId)}
-              title="Save"
-            >
-              <Check size={13} color="#16a34a" />
-            </button>
-            <button
-              type="button"
-              className="cl-sidebar-item__edit-btn"
-              onClick={() => setEditingSessionId(null)}
-              title="Cancel"
-            >
-              <X size={13} color="#dc2626" />
-            </button>
-          </div>
-        ) : (
-          <span className="cl-sidebar-item__title">{conv.title || 'New Chat'}</span>
-        )}
-
-        {!isEditing && (
-          <div className="cl-sidebar-item__actions" onClick={(e) => e.stopPropagation()}>
-            {isConfirmingDelete ? (
-              <div className="cl-sidebar-item__confirm">
-                <span className="cl-sidebar-item__confirm-text">Delete?</span>
-                <button
-                  type="button"
-                  className="cl-sidebar-item__confirm-btn"
-                  onClick={() => handleDeleteConversation(conv.sessionId)}
-                  title="Confirm delete"
-                >
-                  <Check size={12} color="#dc2626" />
-                </button>
-                <button
-                  type="button"
-                  className="cl-sidebar-item__cancel-btn"
-                  onClick={() => setConfirmDeleteId(null)}
-                  title="Cancel"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="cl-sidebar-item__action-btn"
-                  onClick={(e) => handleStartRename(e, conv)}
-                  title="Rename chat"
-                >
-                  <Edit2 size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="cl-sidebar-item__action-btn cl-sidebar-item__action-btn--delete"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setConfirmDeleteId(conv.sessionId)
-                    setEditingSessionId(null)
-                  }}
-                  title="Delete chat"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+  // Auto-initiate personalized AI Mentor greeting when entering from onboarding/roadmap
+  useEffect(() => {
+    const shouldInitiateFromRoute = Boolean(location.state?.autoInitiate)
+    const isLinkedRoadmapTopic = Boolean(
+      session?.currentLearningContext?.generatedRoadmap?.recommendedTopicId,
     )
+
+    if (
+      !loadingSession &&
+      session?.sessionId &&
+      messages.length === 0 &&
+      (shouldInitiateFromRoute || isLinkedRoadmapTopic) &&
+      !initiatedSessionsRef.current.has(session.sessionId) &&
+      !sending &&
+      !initiatingMentor
+    ) {
+      initiatedSessionsRef.current.add(session.sessionId)
+      if (shouldInitiateFromRoute) {
+        navigate(location.pathname, { replace: true, state: {} })
+      }
+      runSessionInitiation(session.sessionId)
+    }
+  }, [
+    loadingSession,
+    session,
+    messages.length,
+    location.state,
+    location.pathname,
+    navigate,
+    sending,
+    initiatingMentor,
+    runSessionInitiation,
+  ])
+
+  const handleUpdateDrawerTopicStatus = async (topicId, status, confirmPracticed = false) => {
+    if (!activeRoadmap?.roadmapId || busyDrawerTopicId) return
+    try {
+      setBusyDrawerTopicId(topicId)
+      const updRes = await updateRoadmapTopicStatus(activeRoadmap.roadmapId, topicId, status, confirmPracticed)
+      if (status === 'completed' && updRes?.completedTopicContext) {
+        setCompletedLessonBanner(updRes.completedTopicContext)
+      }
+      if (session?.sessionId) {
+        const sessRes = await fetchLearningSession(session.sessionId)
+        if (sessRes?.session) setSession(sessRes.session)
+      }
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not update roadmap progress.')
+    } finally {
+      setBusyDrawerTopicId(null)
+    }
+  }
+
+  const activeLessonTopicId = session?.currentLearningContext?.generatedRoadmap?.recommendedTopicId || activeRoadmap?.recommendedTopicId || null
+  const activeLessonTopicTitle = session?.currentLearningContext?.currentTopic || null
+
+  const handleCompleteCurrentLesson = async () => {
+    if (!activeRoadmap?.roadmapId || !activeLessonTopicId) return
+    await handleUpdateDrawerTopicStatus(activeLessonTopicId, 'completed', true)
+  }
+
+  const handleContinueNextRoadmapTopic = async () => {
+    setCompletedLessonBanner(null)
+    if (!activeRoadmap?.roadmapId) return
+    try {
+      setBusyDrawerTopicId('next-rec')
+      const res = await startLearningFromTopic(activeRoadmap.roadmapId, 'recommended')
+      if (res?.sessionId && res.sessionId !== session?.sessionId) {
+        navigate(`/interview-preparation/${roleId}/assistant/${res.sessionId}`, {
+          state: { autoInitiate: true, topicTitle: res.topicTitle },
+        })
+      } else if (res?.topicTitle) {
+        handleSendMessage(`Let's continue learning "${res.topicTitle}" next.`, 'learn')
+      }
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not advance to next roadmap topic.')
+    } finally {
+      setBusyDrawerTopicId(null)
+    }
+  }
+
+  const handleTeachTopicFromDrawer = async (topic) => {
+    if (!activeRoadmap?.roadmapId || busyDrawerTopicId || sending) return
+    try {
+      setBusyDrawerTopicId(topic.topicId)
+      const res = await startLearningFromTopic(activeRoadmap.roadmapId, topic.topicId)
+      if (window.innerWidth < 1100) {
+        setRoadmapDrawerOpen(false)
+      }
+      if (res?.sessionId && res.sessionId !== session?.sessionId) {
+        navigate(`/interview-preparation/${roleId}/assistant/${res.sessionId}`, {
+          state: { autoInitiate: true, topicTitle: topic.title },
+        })
+      } else {
+        handleSendMessage(
+          `Let's learn "${topic.title}" (${topic.concept || activeRoadmap.skillName}) next. Start with the intuition and a clear example.`,
+          'learn',
+        )
+      }
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not start topic in AI Mentor.')
+    } finally {
+      setBusyDrawerTopicId(null)
+    }
   }
 
   return (
     <div className={`cl-workspace ${sidebarCollapsed ? 'cl-workspace--sidebar-collapsed' : ''}`}>
-      {/* Mobile Drawer Backdrop */}
       {mobileDrawerOpen && (
         <div
           className="cl-backdrop"
@@ -989,492 +899,238 @@ export function LearningAssistantPage() {
         />
       )}
 
-      {/* ================================================================
-         LEFT SIDEBAR (COLLAPSIBLE ON DESKTOP, DRAWER ON MOBILE)
-         ================================================================ */}
-      <aside className={`cl-sidebar ${mobileDrawerOpen ? 'cl-sidebar--mobile-open' : ''}`}>
-        {/* Brand & Desktop Collapse Button */}
-        <div className="cl-sidebar__header">
-          <Link to="/interview-preparation" className="cl-sidebar__brand">
-            <Compass size={18} className="cl-sidebar__brand-icon" />
-            <span>CareerLaunch</span>
-          </Link>
-          <div className="cl-sidebar__header-actions">
-            <button
-              type="button"
-              className="cl-sidebar__collapse-btn"
-              onClick={() => setSidebarCollapsed(true)}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-            >
-              <PanelLeftClose size={17} />
-            </button>
-            <button
-              type="button"
-              className="cl-sidebar__mobile-close-btn"
-              onClick={() => setMobileDrawerOpen(false)}
-              aria-label="Close sidebar drawer"
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </div>
+      <AssistantSidebar
+        roleId={roleId}
+        roleTitle={roleTitle}
+        conversations={conversations}
+        groupedConversations={groupedConversations}
+        loadingConversations={loadingConversations}
+        activeSessionId={session?.sessionId}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onNewChat={handleNewChat}
+        onSelectConversation={handleSelectConversation}
+        onRenameConversation={handleRenameConversation}
+        onDeleteConversation={handleDeleteConversation}
+        onCollapseDesktop={() => setSidebarCollapsed(true)}
+        onCloseMobile={() => setMobileDrawerOpen(false)}
+        mobileDrawerOpen={mobileDrawerOpen}
+        sending={sending}
+        userDisplayName={userDisplayName}
+        userInitials={userInitials}
+        studentDegreeLine={studentDegreeLine}
+      />
 
-        {/* New Chat Button */}
-        <div className="cl-sidebar__new-chat-wrap">
-          <button
-            type="button"
-            className="cl-sidebar__new-chat-btn"
-            onClick={handleNewChat}
-            disabled={sending}
-          >
-            <Plus size={15} />
-            <span>New Chat</span>
-          </button>
-        </div>
-
-        {/* Search Input */}
-        <div className="cl-sidebar__search-wrap">
-          <Search size={13} className="cl-sidebar__search-icon" />
-          <input
-            type="text"
-            className="cl-sidebar__search-input"
-            placeholder="Search conversations..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="cl-sidebar__search-clear"
-              onClick={() => setSearchQuery('')}
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
-
-        {/* Conversation List Grouped by Date */}
-        <div className="cl-sidebar__list">
-          {loadingConversations ? (
-            <div className="cl-sidebar__loading">Loading chats...</div>
-          ) : conversations.length === 0 ? (
-            <div className="cl-sidebar__empty">
-              <Sparkles size={18} color="var(--color-terracotta)" />
-              <p>No chats yet.</p>
-              <button
-                type="button"
-                className="cl-sidebar__empty-btn"
-                onClick={handleNewChat}
-              >
-                Start your first chat
-              </button>
-            </div>
-          ) : (
-            <>
-              {groupedConversations.today.length > 0 && (
-                <div className="cl-sidebar__group">
-                  <div className="cl-sidebar__group-title">Today</div>
-                  {groupedConversations.today.map(renderConversationItem)}
-                </div>
-              )}
-
-              {groupedConversations.yesterday.length > 0 && (
-                <div className="cl-sidebar__group">
-                  <div className="cl-sidebar__group-title">Yesterday</div>
-                  {groupedConversations.yesterday.map(renderConversationItem)}
-                </div>
-              )}
-
-              {groupedConversations.last7Days.length > 0 && (
-                <div className="cl-sidebar__group">
-                  <div className="cl-sidebar__group-title">Previous 7 Days</div>
-                  {groupedConversations.last7Days.map(renderConversationItem)}
-                </div>
-              )}
-
-              {groupedConversations.older.length > 0 && (
-                <div className="cl-sidebar__group">
-                  <div className="cl-sidebar__group-title">Older</div>
-                  {groupedConversations.older.map(renderConversationItem)}
-                </div>
-              )}
-
-              {searchQuery &&
-                groupedConversations.today.length === 0 &&
-                groupedConversations.yesterday.length === 0 &&
-                groupedConversations.last7Days.length === 0 &&
-                groupedConversations.older.length === 0 && (
-                  <div className="cl-sidebar__no-results">
-                    No conversations matching "{searchQuery}"
-                  </div>
-                )}
-            </>
-          )}
-        </div>
-
-        {/* Student Profile Footer */}
-        <div className="cl-sidebar__footer">
-          <div className="cl-sidebar__user">
-            <div className="cl-sidebar__avatar">{userInitials}</div>
-            <div className="cl-sidebar__user-details">
-              <span className="cl-sidebar__user-name">
-                {user?.displayName || user?.email?.split('@')[0] || 'Student'}
-              </span>
-              <span className="cl-sidebar__user-sub">{session?.roleTitle || 'Frontend Developer'}</span>
-            </div>
-          </div>
-          <Link
-            to="/interview-preparation"
-            className="cl-sidebar__exit-btn"
-            title="Return to Target Roles"
-          >
-            <ArrowLeft size={13} />
-            <span>Roles</span>
-          </Link>
-        </div>
-      </aside>
-
-      {/* ================================================================
-         MAIN CONVERSATION AREA (EXPANDS WHEN SIDEBAR IS COLLAPSED)
-         ================================================================ */}
       <main className="cl-main">
-        {/* Workspace Topbar */}
-        <header className="cl-topbar">
-          <div className="cl-topbar__left">
-            {/* Sidebar Toggle for Desktop / Mobile */}
-            <button
-              type="button"
-              className="cl-topbar__toggle-btn"
-              onClick={() => {
-                if (window.innerWidth < 1024) {
-                  setMobileDrawerOpen(true)
-                } else {
-                  setSidebarCollapsed((prev) => !prev)
-                }
-              }}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-label="Toggle sidebar"
-            >
-              {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <Menu size={18} />}
-            </button>
+        <AssistantTopbar
+          roleId={roleId}
+          roleTitle={roleTitle}
+          activeSkills={activeSkills}
+          learningMode={learningMode}
+          onSelectMode={setLearningMode}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => {
+            if (window.innerWidth < 1024) {
+              setMobileDrawerOpen((prev) => !prev)
+            } else {
+              setSidebarCollapsed((prev) => !prev)
+            }
+          }}
+          hasMessages={hasMessages}
+          isStartingInterview={isStartingInterview}
+          onStartCrossQuestioning={handleStartCrossQuestioning}
+          hasRoadmap={Boolean(activeRoadmap?.roadmapId)}
+          roadmapOpen={roadmapDrawerOpen}
+          roadmapProgress={activeRoadmap?.progressPercent || 0}
+          onToggleRoadmap={() => setRoadmapDrawerOpen((prev) => !prev)}
+          onNewChat={handleNewChat}
+          userDisplayName={userDisplayName}
+          userEmail={user?.email || profile?.email || ''}
+          userInitials={userInitials}
+          onSignOut={handleSignOut}
+        />
 
-            <div className="cl-topbar__role-badge">
-              <Sparkles size={12} />
-              <span>{session?.roleTitle || 'Frontend Developer'}</span>
-            </div>
-
-            {/* Active Skills Pills */}
-            <div className="cl-topbar__skills">
-              {activeSkills.map((s) => (
-                <span key={s.skillId || s.name} className="cl-topbar__skill-pill">
-                  {s.name}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="cl-topbar__right">
-            {/* Phase 3.4 Contextual Cross-Questioning CTA */}
-            {hasMessages && (
-              <button
-                type="button"
-                className="cl-topbar__cross-exam-btn"
-                onClick={handleStartCrossQuestioning}
-                disabled={isStartingInterview}
-                title="Start an AI cross-questioning interview based on this conversation"
-              >
-                <Sparkles size={13} />
-                <span>{isStartingInterview ? 'Analyzing & Starting...' : 'Cross-Questioning'}</span>
-              </button>
+        {personalization && (
+          <div className="cl-context-bar" aria-label="Personalized roadmap and onboarding context">
+            {activeRoadmap ? (
+              <span>
+                <strong>Personalized for you:</strong> {activeRoadmap.skillName}
+                {primaryOnboarded?.interpretedProfile?.inferredLevel
+                  ? ` (${primaryOnboarded.interpretedProfile.inferredLevel})`
+                  : activeRoadmap.targetExperienceLevel
+                    ? ` (${activeRoadmap.targetExperienceLevel})`
+                    : ''}
+                {session?.currentLearningContext?.currentTopic
+                  ? ` · Focus: ${session.currentLearningContext.currentTopic}`
+                  : ''}
+              </span>
+            ) : personalization.assessedSkills?.length > 0 ? (
+              <span>
+                <strong>Personalized for you:</strong>{' '}
+                {personalization.assessedSkills
+                  .slice(0, 2)
+                  .map((a) => `${a.skillName} (${a.overallScore}% · ${a.overallLevel})`)
+                  .join(' · ')}
+              </span>
+            ) : (
+              <span>
+                <strong>Tailor your AI Mentor:</strong> Complete quick 5-question onboarding to generate your roadmap.
+              </span>
             )}
-
-            <Link
-              to={`/interview-preparation/${roleId}/skills`}
-              className="cl-topbar__change-skills-btn"
-            >
-              <span>Change Skills</span>
-            </Link>
-
-            <button
-              type="button"
-              className="cl-topbar__new-chat-btn"
-              onClick={handleNewChat}
-              title="Start a new conversation"
-            >
-              <Plus size={14} />
-              <span>New Chat</span>
-            </button>
-
-            <div className="cl-topbar__avatar">{userInitials}</div>
-          </div>
-        </header>
-
-        {/* Content View: Loading / Empty State / Chat Thread */}
-        {loadingSession && !session ? (
-          <div className="cl-loading-view">
-            <Sparkles size={22} color="var(--color-terracotta)" />
-            <span>Loading conversation...</span>
-          </div>
-        ) : !hasMessages ? (
-          /* ================================================================
-             EMPTY STATE — EDITORIAL WELCOME HERO
-             ================================================================ */
-          <div className="cl-welcome-view">
-            <div className="cl-welcome-container">
-              <div className="cl-welcome-badge">
-                <Hexagon size={13} />
-                <span>CareerLaunch AI Mentor</span>
-              </div>
-
-              <h1 className="cl-welcome-title">
-                What will you <em>learn</em> today?
-              </h1>
-
-              <p className="cl-welcome-subtitle">
-                Master frontend engineering & ace technical interviews through conversation with your personal AI mentor.
-              </p>
-
-              {/* Large Centered Hero Card */}
-              <div className="cl-hero-card">
-                <textarea
-                  ref={textareaRef}
-                  className="cl-hero-textarea"
-                  placeholder="What do you want to learn? (e.g. 'Teach me HTML from scratch', 'Explain closures with examples')"
-                  value={inputContent}
-                  onChange={(e) => setInputContent(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  rows={2}
-                  disabled={sending}
-                  autoFocus
-                />
-
-                <div className="cl-hero-card__footer">
-                  <div className="cl-hero-card__left">
-                    <div className="cl-model-indicator" title="Active Groq 120B model">
-                      <Zap size={11} color="var(--color-terracotta)" />
-                      <span>Groq 120B</span>
-                    </div>
-                  </div>
-
-                  <div className="cl-hero-card__right">
-                    <button
-                      type="button"
-                      className="cl-hero-roadmap-btn"
-                      title="Request a complete structured learning roadmap"
-                      onClick={() =>
-                        handleSendMessage(
-                          `Create a comprehensive ${activeSkills[0]?.name || 'frontend'} learning roadmap from scratch for interviews`,
-                        )
-                      }
-                      disabled={sending}
-                    >
-                      <Lightbulb size={13} />
-                      <span>Roadmap</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="cl-hero-send-btn"
-                      onClick={() => handleSendMessage()}
-                      disabled={!inputContent.trim() || sending}
-                      aria-label="Send message"
-                    >
-                      <Send size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Inspiration Chips */}
-              <div className="cl-inspiration-chips">
+            <div className="cl-context-bar__links">
+              {activeRoadmap?.roadmapId && activeLessonTopicId && activeLessonTopicTitle && (
                 <button
                   type="button"
-                  className="cl-inspiration-chip"
-                  onClick={() =>
-                    handleSendMessage(
-                      `I want to learn ${activeSkills[0]?.name || 'HTML'} from scratch.`,
-                    )
-                  }
+                  className="cl-context-bar__link cl-context-bar__btn"
+                  onClick={handleCompleteCurrentLesson}
+                  disabled={Boolean(busyDrawerTopicId)}
                 >
-                  <Sparkles size={12} />
-                  <span>Teach me {activeSkills[0]?.name || 'HTML'} from scratch</span>
+                  {busyDrawerTopicId === activeLessonTopicId ? 'Saving...' : 'Mark Lesson Completed'}
                 </button>
-
-                <button
-                  type="button"
-                  className="cl-inspiration-chip"
-                  onClick={() =>
-                    handleSendMessage('Explain closures with practical code examples.')
-                  }
-                >
-                  <Code size={12} />
-                  <span>Explain closures with examples</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="cl-inspiration-chip"
-                  onClick={() =>
-                    handleSendMessage(
-                      `Prepare me for ${activeSkills[0]?.name || 'frontend'} technical interviews.`,
-                    )
-                  }
-                >
-                  <HelpCircle size={12} />
-                  <span>Prepare me for technical interviews</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* ================================================================
-             CONVERSATION THREAD & DOCKED MESSAGE COMPOSER
-             ================================================================ */
-          <div className="cl-chat-view">
-            <div className="cl-chat-thread">
-              {messages
-                .filter((msg, idx) => {
-                  if (idx === 0) return true
-                  const prev = messages[idx - 1]
-                  if (msg.role === 'user' && prev.role === 'user' && msg.content?.trim() === prev.content?.trim()) {
-                    return false
-                  }
-                  return true
-                })
-                .map((msg) => {
-                const isUser = msg.role === 'user'
-
-                if (isUser) {
-                  return (
-                    <div key={msg.id} className="cl-msg cl-msg--user">
-                      <div className="cl-msg__user-bubble">
-                        <p className="cl-msg__user-text">{msg.content}</p>
-                      </div>
-                    </div>
-                  )
-                }
-
-                // Assistant Message: Unboxed, Natural Reading Flow
-                const roadmap = msg.structuredData?.roadmap
-                return (
-                  <div key={msg.id} className="cl-msg cl-msg--assistant">
-                    <div className="cl-msg__avatar">
-                      <Sparkles size={15} />
-                    </div>
-
-                    <div className="cl-msg__body">
-                      {/* Markdown Content */}
-                      <FormattedMarkdown content={msg.content} />
-
-                      {/* Editorial Roadmap Guide */}
-                      {roadmap && (
-                        <RoadmapGuide
-                          roadmap={roadmap}
-                          expandedMilestones={expandedMilestones}
-                          toggleMilestone={toggleMilestone}
-                          onTeachTopic={(topicTitle) =>
-                            handleSendMessage(
-                              `Teach me ${topicTitle} in detail with practical code examples and interview relevance.`,
-                            )
-                          }
-                        />
-                      )}
-
-                      {/* Follow-up Chips */}
-                      {Array.isArray(msg.suggestedActions) && msg.suggestedActions.length > 0 && (
-                        <div className="cl-followup-chips">
-                          {msg.suggestedActions.map((action, aIdx) => (
-                            <button
-                              key={aIdx}
-                              type="button"
-                              className="cl-followup-chip"
-                              onClick={() => handleSendMessage(action)}
-                            >
-                              <span>{action}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-
-              {/* Typing / Loading Indicator */}
-              {sending && (
-                <div className="cl-msg cl-msg--assistant">
-                  <div className="cl-msg__avatar">
-                    <Sparkles size={15} />
-                  </div>
-                  <div className="cl-msg__body cl-typing">
-                    <span className="cl-typing__dot" />
-                    <span className="cl-typing__dot" />
-                    <span className="cl-typing__dot" />
-                    <span className="cl-typing__label">AI Mentor is thinking...</span>
-                  </div>
-                </div>
               )}
-
-              {/* Error Banner */}
-              {errorMessage && (
-                <div className="cl-error-banner">
-                  <span>{errorMessage}</span>
-                  <button
-                    type="button"
-                    className="cl-error-retry-btn"
-                    onClick={() => {
-                      const retryPrompt = lastFailedPromptRef.current || inputContent
-                      setErrorMessage(null)
-                      if (!session?.sessionId) {
-                        handleNewChat()
-                      } else if (retryPrompt) {
-                        handleSendMessage(retryPrompt)
-                      }
-                    }}
-                  >
-                    Retry
-                  </button>
-                </div>
+              {activeRoadmap?.roadmapId && (
+                <button
+                  type="button"
+                  className="cl-context-bar__link cl-context-bar__btn"
+                  onClick={() => setRoadmapDrawerOpen((prev) => !prev)}
+                >
+                  {roadmapDrawerOpen ? 'Hide Roadmap' : `Roadmap (${activeRoadmap.progressPercent || 0}%)`}
+                </button>
               )}
-
-              <div ref={threadEndRef} className="cl-thread-end-anchor" />
-            </div>
-
-            {/* Bottom Docked Message Composer */}
-            <div className="cl-composer-dock">
-              <div className="cl-composer-box">
-                <textarea
-                  className="cl-composer-textarea"
-                  placeholder="Ask a question, request code, or explore a new concept..."
-                  value={inputContent}
-                  onChange={(e) => setInputContent(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  rows={1}
-                  disabled={sending}
-                />
-
-                <div className="cl-composer-footer">
-                  <div className="cl-model-indicator cl-model-indicator--subtle" title="Active Groq reasoning model">
-                    <Zap size={11} color="var(--color-terracotta)" />
-                    <span>Groq 120B</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="cl-composer-send-btn"
-                    onClick={() => handleSendMessage()}
-                    disabled={!inputContent.trim() || sending}
-                    aria-label="Send message"
-                  >
-                    <Send size={14} />
-                  </button>
-                </div>
-              </div>
+              <Link
+                to={`/interview-preparation/${roleId}/assessment`}
+                className="cl-context-bar__link"
+              >
+                {activeRoadmap ? 'Update Onboarding' : 'Personalize Path'}
+              </Link>
             </div>
           </div>
         )}
+
+        <div className="cl-workspace-body">
+          <div className="cl-workspace-chat-pane">
+            {completedLessonBanner && (
+              <div style={{ padding: '0.75rem 1.25rem 0', maxWidth: 880, width: '100%', margin: '0 auto' }}>
+                <PostLessonActionsCard
+                  skillName={completedLessonBanner.skillName}
+                  topicTitle={completedLessonBanner.topicTitle}
+                  busy={Boolean(busyDrawerTopicId)}
+                  onQuickPractice={() => {
+                    const qs = new URLSearchParams({
+                      mode: 'quick_practice',
+                      skillId: completedLessonBanner.skillId || '',
+                      topicTitle: completedLessonBanner.topicTitle || '',
+                      topicId: completedLessonBanner.topicId || '',
+                      roadmapId: String(completedLessonBanner.roadmapId || ''),
+                      journeyId: String(completedLessonBanner.journeyId || ''),
+                      learningSessionId: String(session?.sessionId || ''),
+                    })
+                    navigate(`/practice/${roleId}?${qs.toString()}`)
+                  }}
+                  onPracticalChallenge={() => {
+                    const qs = new URLSearchParams({
+                      mode: 'practical_challenge',
+                      skillId: completedLessonBanner.skillId || '',
+                      topicTitle: completedLessonBanner.topicTitle || '',
+                      topicId: completedLessonBanner.topicId || '',
+                      roadmapId: String(completedLessonBanner.roadmapId || ''),
+                      journeyId: String(completedLessonBanner.journeyId || ''),
+                      learningSessionId: String(session?.sessionId || ''),
+                    })
+                    navigate(`/practice/${roleId}?${qs.toString()}`)
+                  }}
+                  onSkillMockInterview={() => {
+                    const qs = new URLSearchParams({
+                      category: 'topic_specific',
+                      roleId,
+                      skillId: completedLessonBanner.skillId || '',
+                      skillName: completedLessonBanner.skillName || '',
+                      topic: completedLessonBanner.topicTitle || '',
+                      learningSessionId: String(session?.sessionId || ''),
+                    })
+                    navigate(`/interview-studio?${qs.toString()}`)
+                  }}
+                  onContinueLearning={handleContinueNextRoadmapTopic}
+                  onDismiss={() => setCompletedLessonBanner(null)}
+                />
+              </div>
+            )}
+            {(loadingSession && !session) || (initiatingMentor && !hasMessages) ? (
+              <div className="cl-loading-view">
+                <Sparkles size={22} color="var(--color-terracotta)" />
+                <span>
+                  {initiatingMentor
+                    ? 'Your AI Mentor is welcoming you and preparing your first concept...'
+                    : 'Preparing your mentor workspace...'}
+                </span>
+              </div>
+            ) : !hasMessages ? (
+              <AssistantWelcome
+                roleId={roleId}
+                roleTitle={roleTitle}
+                activeSkills={activeSkills}
+                profile={profile}
+                userDisplayName={userDisplayName}
+                learningMode={learningMode}
+                onSelectMode={setLearningMode}
+                inputContent={inputContent}
+                onInputChange={setInputContent}
+                onSend={handleSendMessage}
+                onStop={handleStopGeneration}
+                sending={sending}
+                errorMessage={errorMessage}
+                onRetryError={handleRetryError}
+                onFocusComposer={() => heroTextareaRef.current?.focus()}
+                textareaRef={heroTextareaRef}
+              />
+            ) : (
+              <div className="cl-chat-view">
+                <ChatMessageList
+                  messages={messages}
+                  sending={sending}
+                  streamStatus={streamStatus}
+                  streamingMessageId={streamingMessageId}
+                  errorMessage={errorMessage}
+                  onRetryError={handleRetryError}
+                  onSendSuggested={(prompt) => handleSendMessage(prompt)}
+                  onCopyMessage={handleCopyMessage}
+                  onRegenerateMessage={handleRegenerateMessage}
+                  onFeedbackMessage={handleFeedbackMessage}
+                  onEditAndResubmit={handleEditAndResubmit}
+                  expandedMilestones={expandedMilestones}
+                  toggleMilestone={toggleMilestone}
+                />
+
+                <ChatComposer
+                  variant="docked"
+                  value={inputContent}
+                  onChange={setInputContent}
+                  onSend={(text) => handleSendMessage(text)}
+                  onStop={handleStopGeneration}
+                  sending={sending}
+                  learningMode={learningMode}
+                  roleTitle={roleTitle}
+                  activeSkills={activeSkills}
+                  showSuggestions={messages.length <= 2}
+                  textareaRef={dockedTextareaRef}
+                />
+              </div>
+            )}
+          </div>
+
+          <RoadmapDrawer
+            open={roadmapDrawerOpen}
+            onClose={() => setRoadmapDrawerOpen(false)}
+            roleId={roleId}
+            roadmap={activeRoadmap}
+            busyTopicId={busyDrawerTopicId}
+            onTeachTopic={handleTeachTopicFromDrawer}
+            onUpdateTopicStatus={handleUpdateDrawerTopicStatus}
+          />
+        </div>
       </main>
     </div>
   )
 }
+
+export default LearningAssistantPage
